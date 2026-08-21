@@ -1,0 +1,15 @@
+{
+  "name": "phase2_timing_demo",
+  "sources": ["counter.sv"],
+  "top": "counter",
+  "run_iverilog": false,
+  "run_verilator": false,
+  "run_yosys": false,
+  "sta": {
+    "netlist": "comb_netlist.json",
+    "library": "timing_lib.json",
+    "sdc": "constraints.sdc",
+    "wire_delay": 0.01
+  },
+  "report": "../reports/phase2_report.json"
+}

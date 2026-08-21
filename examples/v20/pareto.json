@@ -1,0 +1,10 @@
+{
+  "constraints": {
+    "worst_setup_slack": {"min": 0.0}
+  },
+  "objectives": [
+    {"metric": "power_w", "direction": "minimize"},
+    {"metric": "area", "direction": "minimize"},
+    {"metric": "worst_setup_slack", "direction": "maximize"}
+  ]
+}

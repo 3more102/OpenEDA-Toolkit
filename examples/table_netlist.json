@@ -1,0 +1,9 @@
+{
+  "name": "table_demo",
+  "ports": {
+    "a": {"direction":"input","net":"a"},
+    "y": {"direction":"output","net":"y"}
+  },
+  "cell_types": {"INV_T":{"inputs":["A"],"outputs":["Y"]}},
+  "cells": [{"name":"u0","type":"INV_T","connections":{"A":"a","Y":"y"}}]
+}

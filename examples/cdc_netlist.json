@@ -1,0 +1,16 @@
+{
+  "name": "cdc_sync_demo",
+  "ports": {
+    "clk_a": {"direction": "input", "net": "clk_a_net"},
+    "clk_b": {"direction": "input", "net": "clk_b_net"},
+    "y": {"direction": "output", "net": "sync_q2"}
+  },
+  "cell_types": {
+    "DFF": {"inputs": ["CLK", "D"], "outputs": ["Q"]}
+  },
+  "cells": [
+    {"name": "src_ff", "type": "DFF", "connections": {"CLK": "clk_a_net", "Q": "src_q"}},
+    {"name": "sync_ff1", "type": "DFF", "connections": {"CLK": "clk_b_net", "D": "src_q", "Q": "sync_q1"}},
+    {"name": "sync_ff2", "type": "DFF", "connections": {"CLK": "clk_b_net", "D": "sync_q1", "Q": "sync_q2"}}
+  ]
+}

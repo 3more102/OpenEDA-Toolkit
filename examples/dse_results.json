@@ -1,0 +1,7 @@
+{
+  "results": [
+    {"id":"u45-ar1","worst_setup_slack":0.08,"area":10800,"power_w":0.021,"wirelength":15800,"congestion":0},
+    {"id":"u55-ar1","worst_setup_slack":0.03,"area":9600,"power_w":0.020,"wirelength":14900,"congestion":0},
+    {"id":"u65-ar1","worst_setup_slack":-0.04,"area":8800,"power_w":0.019,"wirelength":14300,"congestion":4}
+  ]
+}

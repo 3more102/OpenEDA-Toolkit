@@ -1,0 +1,21 @@
+{
+  "cells": {
+    "AND2": {
+      "arcs": [
+        {"from": "A", "to": "Y", "delay": 0.12},
+        {"from": "B", "to": "Y", "delay": 0.13}
+      ]
+    },
+    "INV": {
+      "arcs": [
+        {"from": "A", "to": "Y", "delay": 0.05}
+      ]
+    },
+    "OR2": {
+      "arcs": [
+        {"from": "A", "to": "Y", "delay": 0.10},
+        {"from": "B", "to": "Y", "delay": 0.11}
+      ]
+    }
+  }
+}

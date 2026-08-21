@@ -1,0 +1,21 @@
+*SPEF "IEEE 1481-1998"
+*DESIGN "coupled"
+*T_UNIT 1 NS
+*C_UNIT 1 PF
+*R_UNIT 1 OHM
+*D_NET n1 0.030
+*CONN
+*CAP
+1 n1:1 0.010
+2 n1:2 n2:2 0.020
+*RES
+1 n1:1 n1:2 100
+*END
+*D_NET n2 0.025
+*CONN
+*CAP
+1 n2:1 0.005
+2 n2:2 n1:2 0.020
+*RES
+1 n2:1 n2:2 80
+*END

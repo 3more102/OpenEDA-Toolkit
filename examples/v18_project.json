@@ -1,0 +1,20 @@
+{
+  "name": "openeda_v18_demo",
+  "top": "counter",
+  "sources": ["counter.sv"],
+  "build_dir": "build/v18",
+  "dse": {
+    "enabled": true,
+    "utilizations": [0.45, 0.55],
+    "aspect_ratios": [1.0],
+    "densities": [0.55, 0.65],
+    "clock_periods": [10.0],
+    "results": "dse_results.json"
+  },
+  "eco_iterative": {
+    "enabled": true,
+    "candidate_reports": ["eco_candidate1.json", "eco_candidate2.json"]
+  },
+  "timing_dashboard": {"output": "build/v18/timing.html"},
+  "report": "build/v18/report.json"
+}

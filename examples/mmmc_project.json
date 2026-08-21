@@ -1,0 +1,26 @@
+{
+  "netlist": "comb_netlist.json",
+  "clock_period": 1.0,
+  "wire_delay": 0.01,
+  "wire_delay_min": 0.005,
+  "max_paths": 5,
+  "corners": [
+    {
+      "name": "typical",
+      "mode": "both",
+      "library": "timing_lib.json",
+      "spef": "sample.spef",
+      "spef_early_scale": 0.5,
+      "spef_late_scale": 1.0
+    },
+    {
+      "name": "slow-rc",
+      "mode": "setup",
+      "library": "timing_lib.json",
+      "spef": "sample.spef",
+      "spef_early_scale": 0.8,
+      "spef_late_scale": 1.35,
+      "wire_delay_scale": 1.2
+    }
+  ]
+}

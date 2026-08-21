@@ -1,0 +1,6 @@
+{
+  "nets": [
+    {"net":"VDD","layer":"M4","current_a":0.01,"width_um":2.0,"thickness_um":1.0,"limit_a_per_um2":0.02},
+    {"net":"clk","layer":"M3","current_a":0.004,"width_um":1.0,"thickness_um":1.0,"limit_a_per_um2":0.01}
+  ]
+}

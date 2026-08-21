@@ -1,0 +1,11 @@
+{
+  "name": "openeda-dft-demo",
+  "build_dir": "build/dft_demo",
+  "dft": {
+    "enabled": true,
+    "netlist": "seq_netlist.json",
+    "spec": "scan_cell.json",
+    "chains": 1,
+    "out_dir": "build/dft_demo/scan"
+  }
+}

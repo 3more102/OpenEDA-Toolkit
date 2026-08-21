@@ -1,0 +1,57 @@
+library (openeda_signoff_demo) {
+  time_unit : "1ns";
+
+  cell (DFFR) {
+    ff (IQ, IQN) {
+      clocked_on : "CLK";
+      next_state : "D";
+    }
+    pin (CLK) {
+      direction : input;
+      clock : true;
+      min_pulse_width_high : 0.45;
+      min_pulse_width_low : 0.35;
+      minimum_period : 0.80;
+    }
+    pin (D) {
+      direction : input;
+      timing () {
+        related_pin : "CLK";
+        timing_type : setup_rising;
+        rise_constraint (scalar) { values ("0.10"); }
+        fall_constraint (scalar) { values ("0.10"); }
+      }
+      timing () {
+        related_pin : "CLK";
+        timing_type : hold_rising;
+        rise_constraint (scalar) { values ("0.05"); }
+        fall_constraint (scalar) { values ("0.05"); }
+      }
+    }
+    pin (RN) {
+      direction : input;
+      timing () {
+        related_pin : "CLK";
+        timing_type : recovery_rising;
+        rise_constraint (scalar) { values ("0.12"); }
+        fall_constraint (scalar) { values ("0.12"); }
+      }
+      timing () {
+        related_pin : "CLK";
+        timing_type : removal_rising;
+        rise_constraint (scalar) { values ("0.04"); }
+        fall_constraint (scalar) { values ("0.04"); }
+      }
+    }
+    pin (Q) {
+      direction : output;
+      function : "IQ";
+      timing () {
+        related_pin : "CLK";
+        timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.05"); }
+        cell_fall (scalar) { values ("0.05"); }
+      }
+    }
+  }
+}

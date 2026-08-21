@@ -1,0 +1,19 @@
+{
+  "name": "v20-plugin-demo",
+  "build_dir": "build-v20-plugin",
+  "sources": [],
+  "plugins": {
+    "paths": ["qor_plugin.py"],
+    "stages": [
+      {
+        "id": "project_qor_gate",
+        "plugin": "qor_audit",
+        "stage": "audit",
+        "config": {"max_failed_stages": 0},
+        "cache": true,
+        "required": true
+      }
+    ]
+  },
+  "report": "build-v20-plugin/report.json"
+}

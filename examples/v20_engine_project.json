@@ -1,0 +1,6 @@
+{
+  "name": "v20-engine-demo",
+  "frontend": {
+    "language": "systemverilog"
+  }
+}

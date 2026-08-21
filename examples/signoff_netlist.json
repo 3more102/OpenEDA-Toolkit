@@ -1,0 +1,15 @@
+{
+  "name": "signoff_check_demo",
+  "ports": {
+    "clk": {"direction": "input", "net": "clk"},
+    "d": {"direction": "input", "net": "d"},
+    "rst_n": {"direction": "input", "net": "rst_n"},
+    "q": {"direction": "output", "net": "q"}
+  },
+  "cell_types": {
+    "DFFR": {"inputs": ["CLK", "D", "RN"], "outputs": ["Q"]}
+  },
+  "cells": [
+    {"name": "ff0", "type": "DFFR", "connections": {"CLK": "clk", "D": "d", "RN": "rst_n", "Q": "q"}}
+  ]
+}

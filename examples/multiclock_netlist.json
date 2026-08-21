@@ -1,0 +1,19 @@
+{
+  "name": "multiclock_demo",
+  "ports": {
+    "clk_a": {"direction": "input", "net": "clk_a_net"},
+    "clk_b": {"direction": "input", "net": "clk_b_net"},
+    "y": {"direction": "output", "net": "d_same"}
+  },
+  "cell_types": {
+    "BUF_DATA": {"inputs": ["A"], "outputs": ["Y"]},
+    "DFF": {"inputs": ["CLK", "D"], "outputs": ["Q"]}
+  },
+  "cells": [
+    {"name": "ff_a_launch", "type": "DFF", "connections": {"CLK": "clk_a_net", "Q": "qa0"}},
+    {"name": "u_same", "type": "BUF_DATA", "connections": {"A": "qa0", "Y": "d_same"}},
+    {"name": "ff_a_capture", "type": "DFF", "connections": {"CLK": "clk_a_net", "D": "d_same", "Q": "qa1"}},
+    {"name": "u_cross", "type": "BUF_DATA", "connections": {"A": "qa1", "Y": "d_cross"}},
+    {"name": "ff_b_capture", "type": "DFF", "connections": {"CLK": "clk_b_net", "D": "d_cross", "Q": "qb0"}}
+  ]
+}

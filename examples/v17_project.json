@@ -1,0 +1,23 @@
+{
+  "name": "v17_closure_demo",
+  "top": "formal_counter",
+  "sources": ["formal_counter.sv"],
+  "build_dir": "../build/v17_demo",
+  "formal": {
+    "enabled": true,
+    "depth": 16,
+    "dry_run": true
+  },
+  "cdc": {
+    "enabled": true,
+    "netlist": "cdc_netlist.json",
+    "library": "cdc_lib.json",
+    "sdc": "cdc_constraints.sdc",
+    "include_async_inputs": false
+  },
+  "eco": {
+    "enabled": true
+  },
+  "report": "../reports/v17_flow.json",
+  "html_report": "../reports/v17_flow.html"
+}

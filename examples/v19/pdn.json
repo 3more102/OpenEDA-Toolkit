@@ -1,0 +1,9 @@
+{
+  "voltage_v": 1.2,
+  "total_current_a": 0.1,
+  "stripes": [
+    {"layer":"M4","width_um":10,"length_um":100,"count":4,"sheet_resistance_ohm_per_sq":0.02,"thickness_um":1.0}
+  ],
+  "macro_connections_required": ["SRAM0"],
+  "macro_connections_present": ["SRAM0"]
+}

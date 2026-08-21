@@ -1,0 +1,21 @@
+{
+  "name": "crpr_demo",
+  "ports": {
+    "clk": {"direction": "input", "net": "clk_root"},
+    "y": {"direction": "output", "net": "d1"}
+  },
+  "cell_types": {
+    "CLKBUF_FAST": {"inputs": ["A"], "outputs": ["Y"]},
+    "CLKBUF_SLOW": {"inputs": ["A"], "outputs": ["Y"]},
+    "BUF_DATA": {"inputs": ["A"], "outputs": ["Y"]},
+    "DFF": {"inputs": ["CLK", "D"], "outputs": ["Q"]}
+  },
+  "cells": [
+    {"name": "u_clk_common", "type": "CLKBUF_SLOW", "connections": {"A": "clk_root", "Y": "clk_common"}},
+    {"name": "u_clk_launch", "type": "CLKBUF_FAST", "connections": {"A": "clk_common", "Y": "clk_launch"}},
+    {"name": "u_clk_capture", "type": "CLKBUF_SLOW", "connections": {"A": "clk_common", "Y": "clk_capture"}},
+    {"name": "ff_launch", "type": "DFF", "connections": {"CLK": "clk_launch", "Q": "q0"}},
+    {"name": "u_logic", "type": "BUF_DATA", "connections": {"A": "q0", "Y": "d1"}},
+    {"name": "ff_capture", "type": "DFF", "connections": {"CLK": "clk_capture", "D": "d1", "Q": "q1"}}
+  ]
+}

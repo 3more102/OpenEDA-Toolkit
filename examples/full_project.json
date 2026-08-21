@@ -1,0 +1,74 @@
+{
+  "name": "OpenEDA Full Flow Demo",
+  "top": "counter",
+  "sources": [
+    "counter.sv"
+  ],
+  "build_dir": "../build/full_demo",
+  "verification": {
+    "iverilog": false,
+    "verilator": false
+  },
+  "synthesis": {
+    "enabled": true,
+    "liberty": "mini_cells.lib",
+    "flatten": true,
+    "dry_run": true
+  },
+  "equivalence": {
+    "enabled": true,
+    "golden": "counter.sv",
+    "dry_run": true
+  },
+  "pdk": "full/pdk.json",
+  "physical": {
+    "enabled": true,
+    "sdc": "seq_constraints.sdc",
+    "utilization": 55,
+    "density": 0.6,
+    "dry_run": true,
+    "antenna": {
+      "enabled": true,
+      "iterations": 2,
+      "ratio_margin": 10
+    },
+    "ir_drop": {
+      "enabled": true,
+      "net": "VDD",
+      "voltage": 1.0,
+      "source_type": "FULL",
+      "enable_em": true
+    }
+  },
+  "power": {
+    "enabled": true,
+    "vcd": "full/activity.vcd",
+    "voltage": 1.0,
+    "frequency_hz": 100000000,
+    "effective_capacitance_f": 2e-11,
+    "activity_factor": 0.1,
+    "use_vcd_activity": true,
+    "static_power_w": 0.0005
+  },
+  "report": "../reports/full_flow.json",
+  "html_report": "../reports/full_flow.html",
+  "streamout": {
+    "enabled": true,
+    "output": "../build/full_demo/streamout/final.gds",
+    "dry_run": true
+  },
+  "signoff": {
+    "drc": {
+      "enabled": true,
+      "dry_run": true
+    },
+    "lvs": {
+      "enabled": true,
+      "dry_run": true
+    }
+  },
+  "post_route_sta": {
+    "enabled": true,
+    "required": false
+  }
+}

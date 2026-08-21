@@ -1,0 +1,9 @@
+{
+  "original_type": "DFF",
+  "scan_type": "SDFF",
+  "scan_in_pin": "SI",
+  "scan_enable_pin": "SE",
+  "scan_out_pin": "Q",
+  "inputs": ["CLK", "D", "SI", "SE"],
+  "outputs": ["Q"]
+}

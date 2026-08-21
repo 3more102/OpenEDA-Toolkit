@@ -1,0 +1,9 @@
+{
+  "name": "counter_example",
+  "top": "counter",
+  "sources": ["counter.sv"],
+  "run_iverilog": true,
+  "run_verilator": true,
+  "run_yosys": false,
+  "report": "../reports/counter_report.json"
+}

@@ -1,0 +1,6 @@
+{
+  "capacitance_by_scope_f": {
+    "top/dsp": 2e-12,
+    "top/ctrl": 1e-12
+  }
+}

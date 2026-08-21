@@ -1,0 +1,12 @@
+library (hier_cells) {
+  time_unit : "1ns";
+  capacitive_load_unit (1, pf);
+  leakage_power_unit : "1uW";
+  cell (INV) {
+    cell_leakage_power : 3.0;
+    pin (A) { direction : input; capacitance : 0.002; }
+    pin (Y) { direction : output; function : "!A";
+      timing () { related_pin : "A"; cell_rise (scalar) { values ("0.02"); } cell_fall (scalar) { values ("0.02"); } }
+    }
+  }
+}

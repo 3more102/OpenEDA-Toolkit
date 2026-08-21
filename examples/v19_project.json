@@ -1,0 +1,31 @@
+{
+  "name": "v19_analytics_demo",
+  "top": "counter",
+  "sources": ["counter.sv"],
+  "build_dir": "../build/v19",
+  "physical_analytics": {
+    "def": "v19/mini.def",
+    "lef": "v19/mini.lef",
+    "grid_x": 5,
+    "grid_y": 5
+  },
+  "pdn_screen": {
+    "spec": "v19/pdn.json",
+    "max_drop_percent": 5.0,
+    "require_connectivity": true,
+    "required": true
+  },
+  "em_screen": {
+    "file": "v19/em.json",
+    "fail_on_violation": true,
+    "required": true
+  },
+  "run_database": {
+    "path": "../build/v19/runs.sqlite",
+    "label": "v19-example"
+  },
+  "flow_graph": {
+    "output": "../build/v19/flow_graph.html"
+  },
+  "report": "../build/v19/report.json"
+}

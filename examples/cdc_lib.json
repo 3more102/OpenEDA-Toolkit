@@ -1,0 +1,11 @@
+{
+  "cells": {
+    "DFF": {
+      "arcs": [{"from": "CLK", "to": "Q", "delay": 0.05, "kind": "clock_to_q"}],
+      "checks": [
+        {"data_pin": "D", "clock_pin": "CLK", "kind": "setup", "value": 0.10},
+        {"data_pin": "D", "clock_pin": "CLK", "kind": "hold", "value": 0.02}
+      ]
+    }
+  }
+}

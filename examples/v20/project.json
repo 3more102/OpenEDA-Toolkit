@@ -1,0 +1,39 @@
+{
+  "name": "openeda_v20_demo",
+  "build_dir": "../../build/v20_demo",
+  "constraint_coverage": {
+    "netlist": "../cdc_netlist.json",
+    "library": "../cdc_lib.json",
+    "sdc": "constraints.sdc"
+  },
+  "exception_analysis": {
+    "netlist": "../cdc_netlist.json",
+    "library": "../cdc_lib.json",
+    "sdc": "constraints.sdc"
+  },
+  "design_check": {
+    "netlist": "../cdc_netlist.json",
+    "library": "../cdc_lib.json",
+    "sdc": "constraints.sdc"
+  },
+  "scenarios": {
+    "config": "scenarios.json"
+  },
+  "timing_correlation": {
+    "candidate": "../eco_candidate2.json",
+    "reference": "../eco_candidate2.json"
+  },
+  "dse": {
+    "generate": false,
+    "results": "../dse_results.json",
+    "pareto": {
+      "enabled": true,
+      "constraints": {"worst_setup_slack": {"min": 0.0}},
+      "objectives": [
+        {"metric": "power_w", "direction": "minimize"},
+        {"metric": "area", "direction": "minimize"},
+        {"metric": "worst_setup_slack", "direction": "maximize"}
+      ]
+    }
+  }
+}

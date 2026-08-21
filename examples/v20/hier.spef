@@ -1,0 +1,15 @@
+*SPEF "IEEE 1481-1998"
+*C_UNIT 1 PF
+*R_UNIT 1 OHM
+*D_NET n1 0.003
+*CAP
+1 n1 0.003
+*RES
+1 n1:1 n1:2 10
+*END
+*D_NET y 0.004
+*CAP
+1 y 0.004
+*RES
+1 y:1 y:2 10
+*END

@@ -1,0 +1,50 @@
+library (openeda_power_demo) {
+  time_unit : "1ns";
+  power_unit : "1mW";
+  leakage_power_unit : "1uW";
+  capacitive_load_unit (1, pf);
+
+  lu_table_template (delay_template) {
+    variable_1 : input_net_transition;
+    variable_2 : total_output_net_capacitance;
+    index_1 ("0.01, 0.10");
+    index_2 ("0.01, 0.10");
+  }
+
+  power_lut_template (power_template) {
+    variable_1 : input_transition_time;
+    variable_2 : total_output_net_capacitance;
+    index_1 ("0.01, 0.10");
+    index_2 ("0.01, 0.10");
+  }
+
+  cell (PWRBUF) {
+    cell_leakage_power : 2.5;
+    pin (A) {
+      direction : input;
+      capacitance : 0.01;
+    }
+    pin (Y) {
+      direction : output;
+      internal_power () {
+        related_pin : "A";
+        rise_power (power_template) {
+          values ("1.0, 2.0", "3.0, 4.0");
+        }
+        fall_power (power_template) {
+          values ("0.5, 1.5", "2.5, 3.5");
+        }
+      }
+      timing () {
+        related_pin : "A";
+        timing_type : combinational;
+        cell_rise (delay_template) {
+          values ("0.02, 0.03", "0.04, 0.05");
+        }
+        cell_fall (delay_template) {
+          values ("0.02, 0.03", "0.04, 0.05");
+        }
+      }
+    }
+  }
+}

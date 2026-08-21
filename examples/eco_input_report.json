@@ -1,0 +1,9 @@
+{
+  "project": "eco_demo",
+  "success": false,
+  "post_route_sta": {
+    "worst_setup_slack": -0.18,
+    "worst_hold_slack": -0.03,
+    "critical_check": "setup"
+  }
+}

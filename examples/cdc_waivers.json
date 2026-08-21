@@ -1,0 +1,12 @@
+{
+  "waivers": [
+    {
+      "id": "EXAMPLE-CDC-001",
+      "kind": "crossing",
+      "source_cell": "u_cfg_*",
+      "destination_cell": "u_sync*",
+      "classification": "unsafe",
+      "reason": "example only: replace with reviewed design-specific justification"
+    }
+  ]
+}

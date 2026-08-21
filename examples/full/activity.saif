@@ -1,0 +1,12 @@
+(SAIFILE
+  (SAIFVERSION "2.0")
+  (DIRECTION "backward")
+  (TIMESCALE 1 ns)
+  (DURATION 100)
+  (INSTANCE top
+    (NET
+      (a (T0 50) (T1 50) (TX 0) (TC 10) (IG 0))
+      (b (T0 60) (T1 40) (TX 0) (TC 6) (IG 0))
+    )
+  )
+)

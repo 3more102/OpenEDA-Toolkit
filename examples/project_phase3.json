@@ -1,0 +1,15 @@
+{
+  "name": "phase3_sequential_sta_demo",
+  "sources": [],
+  "run_iverilog": false,
+  "run_verilator": false,
+  "run_yosys": false,
+  "sta": {
+    "netlist": "seq_netlist.json",
+    "library": "mini_cells.lib",
+    "sdc": "seq_constraints.sdc",
+    "wire_delay": 0.01,
+    "wire_delay_min": 0.01
+  },
+  "report": "../reports/phase3_report.json"
+}

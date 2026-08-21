@@ -1,0 +1,336 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from hashlib import sha256
+from pathlib import Path
+from typing import Any, Callable, Iterable, Mapping
+import json
+import shutil
+
+from .errors import FlowDependencyError, ToolUnavailableError
+
+PathProvider = Callable[["FlowContext"], Iterable[str | Path]]
+ConfigProvider = Callable[["FlowContext"], Any]
+StageRunner = Callable[["FlowContext"], Mapping[str, Any] | None]
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _sha256_file(path: Path) -> str:
+    h = sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _json_digest(value: Any) -> str:
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    return sha256(raw).hexdigest()
+
+
+def _normalize_paths(ctx: "FlowContext", provider: PathProvider | None) -> list[Path]:
+    if provider is None:
+        return []
+    result: list[Path] = []
+    for value in provider(ctx):
+        p = Path(value)
+        if not p.is_absolute():
+            p = (ctx.root / p).resolve()
+        result.append(p)
+    return result
+
+
+def _hash_paths(paths: Iterable[Path]) -> dict[str, str | None]:
+    result: dict[str, str | None] = {}
+    for p in sorted(paths, key=lambda x: str(x)):
+        result[str(p)] = _sha256_file(p) if p.is_file() else None
+    return result
+
+
+@dataclass
+class FlowContext:
+    config: dict[str, Any]
+    config_path: Path
+    root: Path
+    build_dir: Path
+    shared: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class StageSpec:
+    name: str
+    runner: StageRunner
+    dependencies: tuple[str, ...] = ()
+    inputs: PathProvider | None = None
+    outputs: PathProvider | None = None
+    config: ConfigProvider | None = None
+    tool_requirements: tuple[str, ...] = ()
+    required: bool = True
+    cache_version: str = "1"
+
+
+@dataclass
+class StageExecution:
+    name: str
+    status: str
+    cache_key: str | None = None
+    cache_hit: bool = False
+    result: dict[str, Any] = field(default_factory=dict)
+    reason: str | None = None
+
+    @property
+    def success(self) -> bool:
+        return self.status in {"passed", "cached", "skipped"}
+
+    def to_dict(self) -> dict[str, Any]:
+        data = {
+            "name": self.name,
+            "status": self.status,
+            "success": self.success,
+            "cache_hit": self.cache_hit,
+            "cache_key": self.cache_key,
+            "result": self.result,
+        }
+        if self.reason:
+            data["reason"] = self.reason
+        return data
+
+
+class FlowEngine:
+    """Deterministic dependency-aware stage executor with content-addressed resume.
+
+    The engine is intentionally backend-agnostic.  A stage declares its file
+    inputs/outputs, configuration slice and dependencies.  The cache key folds
+    all of those together, including dependency cache keys, so a changed
+    upstream input invalidates downstream stages deterministically.
+    """
+
+    STATE_SCHEMA = "openeda-flow-state-v1"
+
+    def __init__(self, context: FlowContext, stages: Iterable[StageSpec], state_path: str | Path | None = None):
+        self.context = context
+        self._stages = {s.name: s for s in stages}
+        if not self._stages:
+            raise FlowDependencyError("flow has no stages")
+        self.state_path = Path(state_path) if state_path else context.build_dir / "flow_state.json"
+        if not self.state_path.is_absolute():
+            self.state_path = (context.root / self.state_path).resolve()
+        self._order = self._topological_order()
+        self._state = self._load_state()
+
+    @property
+    def stage_names(self) -> list[str]:
+        return list(self._order)
+
+    def _topological_order(self) -> list[str]:
+        for stage in self._stages.values():
+            missing = [d for d in stage.dependencies if d not in self._stages]
+            if missing:
+                raise FlowDependencyError(f"stage '{stage.name}' depends on unknown stage(s): {', '.join(missing)}")
+        temporary: set[str] = set()
+        permanent: set[str] = set()
+        order: list[str] = []
+
+        def visit(name: str) -> None:
+            if name in permanent:
+                return
+            if name in temporary:
+                raise FlowDependencyError(f"cycle detected at stage '{name}'")
+            temporary.add(name)
+            for dep in self._stages[name].dependencies:
+                visit(dep)
+            temporary.remove(name)
+            permanent.add(name)
+            order.append(name)
+
+        for name in self._stages:
+            visit(name)
+        return order
+
+    def _load_state(self) -> dict[str, Any]:
+        if not self.state_path.exists():
+            return {"schema": self.STATE_SCHEMA, "stages": {}}
+        try:
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"schema": self.STATE_SCHEMA, "stages": {}}
+        if data.get("schema") != self.STATE_SCHEMA or not isinstance(data.get("stages"), dict):
+            return {"schema": self.STATE_SCHEMA, "stages": {}}
+        return data
+
+    def _save_state(self) -> None:
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self._state["schema"] = self.STATE_SCHEMA
+        self._state["updated_utc"] = _utc_now()
+        tmp = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
+        tmp.write_text(json.dumps(self._state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(self.state_path)
+
+    def _config_value(self, stage: StageSpec) -> Any:
+        return stage.config(self.context) if stage.config else self.context.config.get(stage.name)
+
+    def _cache_key(self, stage: StageSpec, dependency_keys_override: Mapping[str, str | None] | None = None) -> tuple[str, dict[str, str | None], dict[str, str | None]]:
+        input_hashes = _hash_paths(_normalize_paths(self.context, stage.inputs))
+        dependency_keys = dict(dependency_keys_override) if dependency_keys_override is not None else {
+            dep: self._state.get("stages", {}).get(dep, {}).get("cache_key") for dep in stage.dependencies
+        }
+        payload = {
+            "stage": stage.name,
+            "cache_version": stage.cache_version,
+            "config": self._config_value(stage),
+            "inputs": input_hashes,
+            "dependencies": dependency_keys,
+            "tools": list(stage.tool_requirements),
+        }
+        return _json_digest(payload), input_hashes, dependency_keys
+
+    def _outputs_match(self, stage: StageSpec, prior: Mapping[str, Any]) -> bool:
+        expected = prior.get("output_sha256", {})
+        current = _hash_paths(_normalize_paths(self.context, stage.outputs))
+        if set(current) != set(expected):
+            return False
+        if any(v is None for v in current.values()):
+            return False
+        return current == expected
+
+    def _prior_valid(self, stage: StageSpec, cache_key: str) -> bool:
+        prior = self._state.get("stages", {}).get(stage.name)
+        if not isinstance(prior, dict):
+            return False
+        if prior.get("status") != "passed" or prior.get("cache_key") != cache_key:
+            return False
+        return self._outputs_match(stage, prior)
+
+    def _selection(self, from_stage: str | None, to_stage: str | None) -> set[str]:
+        if from_stage and from_stage not in self._stages:
+            raise FlowDependencyError(f"unknown --from stage '{from_stage}'")
+        if to_stage and to_stage not in self._stages:
+            raise FlowDependencyError(f"unknown --to stage '{to_stage}'")
+        start = self._order.index(from_stage) if from_stage else 0
+        stop = self._order.index(to_stage) if to_stage else len(self._order) - 1
+        if start > stop:
+            raise FlowDependencyError("--from stage occurs after --to stage")
+        return set(self._order[start : stop + 1])
+
+    def plan(self, *, resume: bool = True, force: bool = False, from_stage: str | None = None, to_stage: str | None = None) -> list[dict[str, Any]]:
+        selected = self._selection(from_stage, to_stage)
+        plan: list[dict[str, Any]] = []
+        planned_keys: dict[str, str] = {}
+        for name in self._order:
+            stage = self._stages[name]
+            dependency_keys = {dep: planned_keys[dep] for dep in stage.dependencies}
+            cache_key, _, _ = self._cache_key(stage, dependency_keys)
+            planned_keys[name] = cache_key
+            in_range = name in selected
+            cached = self._prior_valid(stage, cache_key)
+            action = "outside-range"
+            if in_range:
+                action = "run" if force or not (resume and cached) else "cached"
+            plan.append({"stage": name, "action": action, "cache_key": cache_key, "dependencies": list(stage.dependencies)})
+        return plan
+
+    def run(self, *, resume: bool = True, force: bool = False, from_stage: str | None = None, to_stage: str | None = None) -> dict[str, Any]:
+        selected = self._selection(from_stage, to_stage)
+        executions: dict[str, StageExecution] = {}
+
+        for name in self._order:
+            stage = self._stages[name]
+            cache_key, input_hashes, dependency_keys = self._cache_key(stage)
+
+            if name not in selected:
+                if self._prior_valid(stage, cache_key):
+                    executions[name] = StageExecution(name, "cached", cache_key, True, self._state["stages"][name].get("result", {}))
+                else:
+                    executions[name] = StageExecution(name, "skipped", cache_key, False, {}, "outside selected stage range")
+                continue
+
+            for dep in stage.dependencies:
+                dep_exec = executions.get(dep)
+                dep_stage = self._stages[dep]
+                dep_cache_key, _, _ = self._cache_key(dep_stage)
+                dep_ok = bool(dep_exec and dep_exec.success and dep_exec.status != "skipped") or self._prior_valid(dep_stage, dep_cache_key)
+                if not dep_ok:
+                    raise FlowDependencyError(f"stage '{name}' requires valid dependency '{dep}'")
+
+            if resume and not force and self._prior_valid(stage, cache_key):
+                prior = self._state["stages"][name]
+                executions[name] = StageExecution(name, "cached", cache_key, True, dict(prior.get("result", {})))
+                continue
+
+            missing_tools = [tool for tool in stage.tool_requirements if shutil.which(tool) is None]
+            if missing_tools:
+                reason = "missing required tool(s): " + ", ".join(missing_tools)
+                execution = StageExecution(name, "unavailable", cache_key, False, {}, reason)
+                executions[name] = execution
+                self._state["stages"][name] = {
+                    "status": "unavailable", "cache_key": cache_key, "input_sha256": input_hashes,
+                    "dependency_cache_keys": dependency_keys, "reason": reason, "completed_utc": _utc_now(),
+                }
+                self._save_state()
+                if stage.required:
+                    break
+                continue
+
+            started = _utc_now()
+            try:
+                raw = stage.runner(self.context)
+                result = dict(raw or {})
+            except ToolUnavailableError as exc:
+                execution = StageExecution(name, "unavailable", cache_key, False, {}, str(exc))
+                executions[name] = execution
+                self._state["stages"][name] = {
+                    "status": "unavailable", "cache_key": cache_key, "input_sha256": input_hashes,
+                    "dependency_cache_keys": dependency_keys, "reason": str(exc), "completed_utc": _utc_now(),
+                }
+                self._save_state()
+                if stage.required:
+                    break
+                continue
+            except Exception as exc:
+                execution = StageExecution(name, "failed", cache_key, False, {}, f"{type(exc).__name__}: {exc}")
+                executions[name] = execution
+                self._state["stages"][name] = {
+                    "status": "failed", "cache_key": cache_key, "input_sha256": input_hashes,
+                    "dependency_cache_keys": dependency_keys, "reason": execution.reason,
+                    "started_utc": started, "completed_utc": _utc_now(),
+                }
+                self._save_state()
+                break
+
+            output_hashes = _hash_paths(_normalize_paths(self.context, stage.outputs))
+            missing_outputs = [p for p, digest in output_hashes.items() if digest is None]
+            if missing_outputs:
+                execution = StageExecution(name, "failed", cache_key, False, result, "declared output(s) missing: " + ", ".join(missing_outputs))
+                status = "failed"
+            elif result.get("success") is False:
+                execution = StageExecution(name, "failed", cache_key, False, result, result.get("reason"))
+                status = "failed"
+            else:
+                execution = StageExecution(name, "passed", cache_key, False, result)
+                status = "passed"
+
+            executions[name] = execution
+            self._state["stages"][name] = {
+                "status": status, "cache_key": cache_key, "input_sha256": input_hashes,
+                "output_sha256": output_hashes, "dependency_cache_keys": dependency_keys,
+                "result": result, "started_utc": started, "completed_utc": _utc_now(),
+            }
+            self._save_state()
+            if status == "failed" and stage.required:
+                break
+
+        ordered = [executions[n].to_dict() for n in self._order if n in executions]
+        success = all(x["success"] for x in ordered if x["status"] not in {"skipped"}) and not any(
+            x["status"] in {"failed", "unavailable"} for x in ordered if self._stages[x["name"]].required
+        )
+        return {
+            "schema": "openeda-flow-engine-report-v1",
+            "success": success,
+            "state_path": str(self.state_path),
+            "order": self._order,
+            "stages": ordered,
+        }

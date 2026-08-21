@@ -1,0 +1,12 @@
+{
+  "name": "top",
+  "ports": {
+    "a": {"direction": "input", "net": "a"},
+    "y": {"direction": "output", "net": "y"}
+  },
+  "cell_types": {"INV": {"inputs": ["A"], "outputs": ["Y"]}},
+  "cells": [
+    {"name": "u_filter/u1", "type": "INV", "connections": {"A": "a", "Y": "n1"}},
+    {"name": "u_filter/u2", "type": "INV", "connections": {"A": "n1", "Y": "y"}}
+  ]
+}

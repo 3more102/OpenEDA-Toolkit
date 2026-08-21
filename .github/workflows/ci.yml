@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install test runner
+        run: python -m pip install pytest
+      - name: Run tests
+        run: PYTHONPATH=src python -m pytest -q
+      - name: Smoke test RTL CLI
+        run: |
+          PYTHONPATH=src python -m openeda info
+          PYTHONPATH=src python -m openeda lint examples/counter.sv
+          PYTHONPATH=src python -m openeda flow examples/project.json
+      - name: Smoke test Phase 2 netlist and STA
+        run: |
+          PYTHONPATH=src python -m openeda netlist examples/comb_netlist.json
+          PYTHONPATH=src python -m openeda sta examples/comb_netlist.json --lib examples/timing_lib.json --sdc examples/constraints.sdc --wire-delay 0.01
+          PYTHONPATH=src python -m openeda flow examples/project_phase2.json
+      - name: Smoke test Phase 3 Liberty and sequential STA
+        run: |
+          PYTHONPATH=src python -m openeda liberty-import examples/mini_cells.lib -o reports/mini_cells_timing.json
+          PYTHONPATH=src python -m openeda sta examples/seq_netlist.json --lib examples/mini_cells.lib --sdc examples/seq_constraints.sdc --wire-delay 0.01 --wire-delay-min 0.01
+          PYTHONPATH=src python -m openeda flow examples/project_phase3.json
+      - name: Smoke test v1.2 timing and parasitics
+        run: |
+          PYTHONPATH=src python -m openeda spef-info examples/sample.spef --show-nets --delays
+          PYTHONPATH=src python -m openeda mmmc examples/mmmc_project.json -o reports/mmmc_ci.json
+          PYTHONPATH=src python -m openeda sta examples/table_netlist.json --lib examples/table_cells.lib --clock-period 1.0 --input-slew a=0.05 --output-load y=0.05 --max-paths 5
+
+      - name: Smoke test v1.3 constraints DFT and power
+        run: |
+          PYTHONPATH=src python -m openeda sdc-check examples/multiclock_constraints.sdc --netlist examples/multiclock_netlist.json
+          PYTHONPATH=src python -m openeda sta examples/multiclock_netlist.json --lib examples/mini_cells.lib --sdc examples/multiclock_constraints.sdc --wire-delay 0.01 --wire-delay-min 0.005 --max-paths 5
+          PYTHONPATH=src python -m openeda liberty-power examples/power_cells.lib --cell PWRBUF --input-slew 0.055 --output-load 0.055
+          PYTHONPATH=src python -m openeda scan-insert examples/seq_netlist.json --spec examples/scan_cell.json -o build/ci_scan.json --verilog-output build/ci_scan.v
+
+      - name: Smoke test v1.4 ATPG signoff variation and SAIF
+        run: |
+          PYTHONPATH=src python -m openeda atpg examples/comb_netlist.json --min-coverage 100 -o reports/atpg_ci.json
+          PYTHONPATH=src python -m openeda saif-info examples/full/activity.saif --frequency 100000000
+          PYTHONPATH=src python -m openeda sta examples/crpr_netlist.json --lib examples/mini_cells.lib --sdc examples/crpr_constraints.sdc --crpr --aocv examples/aocv.json --max-paths 5
+          if PYTHONPATH=src python -m openeda sta examples/signoff_netlist.json --lib examples/signoff_checks.lib --sdc examples/signoff_constraints.sdc; then echo "expected signoff pulse violation"; exit 1; fi
+
+      - name: Smoke test v1.5 SI ATPG hierarchy and OpenSTA
+        run: |
+          PYTHONPATH=src python -m openeda spef-info examples/coupled.spef --si-delays --show-nets
+          PYTHONPATH=src python -m openeda atpg examples/comb_netlist.json --fault-model transition --max-exhaustive-inputs 4 --max-patterns 128 --min-coverage 90
+          PYTHONPATH=src python -m openeda hier-power --saif examples/full/hier_activity.saif --cap-map examples/full/hier_caps.json --voltage 1.0 --frequency 100000000
+          PYTHONPATH=src python -m openeda opensta --netlist examples/full/netlist.v --top demo --sdc examples/full/constraints.sdc --liberty examples/mini_cells.lib --spef examples/coupled.spef --ssta-mode skew_normal --ssta-quantile 3 --out-dir build/ci_opensta --dry-run
+
+      - name: Smoke test v1.6 DFT SI dashboard and public-platform core
+        run: |
+          PYTHONPATH=src python -m openeda atpg examples/comb_netlist.json --fault-model path_delay --path a,n1,n2,y --max-exhaustive-inputs 4 --max-patterns 128 --min-coverage 100 -o reports/path_delay_ci.json
+          PYTHONPATH=src python -m openeda scan-compress --chains 8 --input-channels 2 --output-channels 2 --verilog-output build/ci_scan_codec.sv -o reports/scan_compression_ci.json
+          PYTHONPATH=src python -m openeda fault-diagnose reports/path_delay_ci.json --failing-pattern 0 --top 5 -o reports/diagnosis_ci.json
+          PYTHONPATH=src python -m openeda jtag-plan examples/comb_netlist.json --verilog-output build/ci_jtag.sv -o reports/jtag_ci.json
+          PYTHONPATH=src python -m openeda tap-walk 0100
+          PYTHONPATH=src python -m openeda mbist-plan examples/memories.json --verilog-dir build/ci_mbist -o reports/mbist_ci.json
+          PYTHONPATH=src python -m openeda spef-info examples/coupled.spef --noise-voltage 1.0 --noise-threshold-fraction 0.30
+          PYTHONPATH=src python -m openeda flow examples/v16_project.json
+
+      - name: Smoke test v1.7 CDC formal and ECO closure
+        run: |
+          PYTHONPATH=src python -m openeda cdc-check examples/cdc_netlist.json --lib examples/cdc_lib.json --sdc examples/cdc_constraints.sdc --fail-on-unsafe -o reports/cdc_ci.json
+          PYTHONPATH=src python -m openeda formal examples/formal_counter.sv --top formal_counter --depth 16 --out-dir build/ci_formal --dry-run
+          PYTHONPATH=src python -m openeda eco-plan examples/eco_input_report.json --setup-target 0.05 --hold-target 0.02 --tcl build/ci_eco/eco.tcl -o build/ci_eco/plan.json
+          PYTHONPATH=src python -m openeda eco-run examples/eco_input_report.json --database build/final.odb --liberty examples/mini_cells.lib --sdc examples/seq_constraints.sdc --out-dir build/ci_eco_run --dry-run
+          PYTHONPATH=src python -m openeda flow examples/v17_project.json
+
+      - name: Smoke test v1.8 CDC waivers ECO rollback DSE and timing GUI
+        run: |
+          PYTHONPATH=src python -m openeda cdc-check examples/cdc_netlist.json --lib examples/cdc_lib.json --sdc examples/cdc_constraints.sdc --waivers examples/cdc_waivers.json -o reports/cdc_v18_ci.json
+          PYTHONPATH=src python -m openeda dse-generate --utilizations 0.45,0.55 --aspect-ratios 1.0 --densities 0.55,0.65 -o build/ci_dse/manifest.json
+          PYTHONPATH=src python -m openeda dse-rank examples/dse_results.json -o build/ci_dse/ranking.json
+          PYTHONPATH=src python -m openeda eco-iterate examples/eco_input_report.json examples/eco_candidate1.json examples/eco_candidate2.json -o build/ci_eco/iterations.json
+          PYTHONPATH=src python -m openeda timing-dashboard build/ci_eco/iterations.json -o build/ci_eco/timing.html
+          PYTHONPATH=src python -m openeda flow examples/v18_project.json
+
+      - name: Smoke test v1.9 physical analytics run database and integrity
+        run: |
+          PYTHONPATH=src python -m openeda units-convert 1000 ps ns
+          PYTHONPATH=src python -m openeda lef-info examples/v19/mini.lef
+          PYTHONPATH=src python -m openeda def-info examples/v19/mini.def
+          PYTHONPATH=src python -m openeda physical-analyze --def examples/v19/mini.def --lef examples/v19/mini.lef -o build/v19/physical.json
+          PYTHONPATH=src python -m openeda pdn-screen examples/v19/pdn.json --max-drop-percent 5 --require-connectivity
+          PYTHONPATH=src python -m openeda em-screen examples/v19/em.json --fail-on-violation
+          PYTHONPATH=src python -m openeda flow examples/v19_project.json
+          PYTHONPATH=src python -m openeda runs list build/v19/runs.sqlite
+          PYTHONPATH=src python -m openeda flow-graph build/v19/report.json -o build/v19/flow_graph_cli.html
+
+      - name: Smoke test full v1 flow
+        run: |
+          PYTHONPATH=src python -m openeda doctor
+          PYTHONPATH=src python -m openeda flow examples/full_project.json
+          PYTHONPATH=src python -m openeda synth examples/counter.sv --top counter --liberty examples/mini_cells.lib --out-dir build/ci_synth --dry-run
+          PYTHONPATH=src python -m openeda pnr --netlist build/ci_synth/netlist.v --top counter --sdc examples/seq_constraints.sdc --pdk examples/full/pdk.json --out-dir build/ci_pnr --openroad-dft --dft-max-chains 2 --dry-run
+          PYTHONPATH=src python -m openeda pdk-check examples/full/pdk.json

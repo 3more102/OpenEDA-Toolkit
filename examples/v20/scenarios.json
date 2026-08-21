@@ -1,0 +1,17 @@
+{
+  "netlist": "../cdc_netlist.json",
+  "modes": {
+    "functional": {
+      "sdc": "constraints.sdc",
+      "check_mode": "both"
+    }
+  },
+  "corners": {
+    "nominal": {
+      "library": "../cdc_lib.json",
+      "process": "nominal",
+      "voltage": "unspecified",
+      "temperature": "unspecified"
+    }
+  }
+}

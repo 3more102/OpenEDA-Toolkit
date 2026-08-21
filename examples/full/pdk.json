@@ -1,0 +1,29 @@
+{
+  "name": "OpenEDA mock/template PDK",
+  "lefs": [
+    "mock_tech.lef"
+  ],
+  "liberties": [
+    "../mini_cells.lib"
+  ],
+  "site": "CoreSite",
+  "layers": {
+    "signal_rc": "metal1",
+    "clock_rc": "metal2",
+    "min_routing": "metal1",
+    "max_routing": "metal2",
+    "horizontal_pin": "metal1",
+    "vertical_pin": "metal2"
+  },
+  "clock_buffers": [
+    "BUF"
+  ],
+  "root_clock_buffer": "BUF",
+  "drc_deck": "mock_drc.lydrc",
+  "lvs_setup": "mock_netgen_setup.tcl",
+  "magic_rcfile": "mock_magicrc",
+  "density_fill_rules": "mock_fill.json",
+  "power_net": "VDD",
+  "ground_net": "VSS",
+  "voltage": 1.0
+}

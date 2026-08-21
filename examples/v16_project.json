@@ -1,0 +1,63 @@
+{
+  "name": "openeda-v16-dft-demo",
+  "top": "phase3_seq_demo",
+  "build_dir": "build/v16_demo",
+  "dft": {
+    "enabled": true,
+    "netlist": "seq_netlist.json",
+    "spec": "scan_cell.json",
+    "chains": 2,
+    "out_dir": "build/v16_demo/scan",
+    "compression": {
+      "enabled": true,
+      "input_channels": 1,
+      "output_channels": 1,
+      "verilog_output": "build/v16_demo/scan/scan_codec.sv"
+    }
+  },
+  "atpg": {
+    "enabled": true,
+    "scan_spec": "scan_cell.json",
+    "fault_model": "stuck_at",
+    "exclude_inputs": [
+      "clk",
+      "scan_enable",
+      "scan_in0",
+      "scan_in1"
+    ],
+    "max_patterns": 64,
+    "min_coverage": 0,
+    "out_dir": "build/v16_demo/atpg",
+    "diagnosis": {
+      "enabled": true,
+      "failing_pattern_indices": [
+        0
+      ],
+      "top_n": 5
+    }
+  },
+  "jtag": {
+    "enabled": true,
+    "ir_length": 4,
+    "exclude_ports": [
+      "clk"
+    ],
+    "report": "build/v16_demo/jtag.json",
+    "verilog_output": "build/v16_demo/jtag_tap.sv"
+  },
+  "mbist": {
+    "enabled": true,
+    "memories": "memories.json",
+    "report": "build/v16_demo/mbist.json",
+    "verilog_dir": "build/v16_demo/mbist_rtl"
+  },
+  "qor_history": {
+    "path": "build/v16_demo/qor.jsonl",
+    "label": "v16-demo",
+    "dashboard": {
+      "output": "build/v16_demo/qor_dashboard.html"
+    }
+  },
+  "report": "build/v16_demo/report.json",
+  "html_report": "build/v16_demo/report.html"
+}

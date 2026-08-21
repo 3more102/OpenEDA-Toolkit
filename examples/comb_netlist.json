@@ -1,0 +1,20 @@
+{
+  "name": "comb_path_demo",
+  "ports": {
+    "a": {"direction": "input", "net": "a"},
+    "b": {"direction": "input", "net": "b"},
+    "c": {"direction": "input", "net": "c"},
+    "y": {"direction": "output", "net": "y"}
+  },
+  "nets": ["a", "b", "c", "n1", "n2", "y"],
+  "cell_types": {
+    "AND2": {"inputs": ["A", "B"], "outputs": ["Y"]},
+    "INV": {"inputs": ["A"], "outputs": ["Y"]},
+    "OR2": {"inputs": ["A", "B"], "outputs": ["Y"]}
+  },
+  "cells": [
+    {"name": "u_and", "type": "AND2", "connections": {"A": "a", "B": "b", "Y": "n1"}},
+    {"name": "u_inv", "type": "INV", "connections": {"A": "n1", "Y": "n2"}},
+    {"name": "u_or", "type": "OR2", "connections": {"A": "n2", "B": "c", "Y": "y"}}
+  ]
+}

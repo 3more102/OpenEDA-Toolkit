@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openeda-toolkit"
+version = "2.0.1"
+description = "An ASIC-oriented EDA automation framework with incremental orchestration, constraint coverage, timing correlation, CDC/RDC, STA/DFT, ECO/PPA exploration, physical analytics, power, plugins, and open-tool backend adapters."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{name = "OpenEDA Toolkit Contributors"}]
+license = {text = "MIT"}
+keywords = ["eda", "verilog", "rtl", "asic", "fpga", "yosys", "verilator", "sta", "netlist", "openroad", "gds", "physical-design"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+]
+
+[project.scripts]
+openeda = "openeda.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,21 @@
+(SAIFILE
+  (SAIFVERSION "2.0")
+  (TIMESCALE 1 ns)
+  (DURATION 100)
+  (INSTANCE top
+    (NET
+      (clk (T0 50) (T1 50) (TC 20))
+    )
+    (INSTANCE dsp
+      (NET
+        (a (T0 50) (T1 50) (TC 10))
+        (b (T0 50) (T1 50) (TC 6))
+      )
+    )
+    (INSTANCE ctrl
+      (NET
+        (state (T0 80) (T1 20) (TC 2))
+      )
+    )
+  )
+)
