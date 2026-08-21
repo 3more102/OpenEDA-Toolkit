@@ -430,3 +430,239 @@ def write_mbist_controller_skeleton(mem: MemorySpec, path: str | Path, *, module
         "  end", "endmodule", "",
     ]
     out=Path(path); out.parent.mkdir(parents=True,exist_ok=True); out.write_text("\n".join(lines),encoding="utf-8"); return out
+
+
+# Common primitive-polynomial tap sets used for deterministic LBIST planning.
+# Tap positions are one-based polynomial exponents, including the register width.
+_DEFAULT_LFSR_TAPS: dict[int, tuple[int, ...]] = {
+    4: (4, 3),
+    8: (8, 6, 5, 4),
+    16: (16, 14, 13, 11),
+    32: (32, 22, 2, 1),
+}
+
+
+def _lbist_taps(width: int, taps: list[int] | tuple[int, ...] | None) -> tuple[tuple[int, ...], bool]:
+    if width < 2:
+        raise ValueError("LBIST register width must be >= 2")
+    if taps is None:
+        if width in _DEFAULT_LFSR_TAPS:
+            return _DEFAULT_LFSR_TAPS[width], True
+        return (width, max(1, width - 1)), False
+    result = tuple(sorted(set(int(x) for x in taps), reverse=True))
+    if not result or result[0] != width:
+        raise ValueError("LBIST taps must include the register width")
+    if min(result) < 1 or max(result) > width:
+        raise ValueError("LBIST tap positions must be in [1, width]")
+    return result, False
+
+
+@dataclass(frozen=True)
+class LBISTPlan:
+    scan_chains: int
+    patterns: int
+    scan_length: int
+    capture_cycles: int
+    prpg_width: int
+    misr_width: int
+    prpg_taps: tuple[int, ...]
+    misr_taps: tuple[int, ...]
+    prpg_seed: int
+    misr_seed: int
+    primitive_prpg_default: bool
+    primitive_misr_default: bool
+    alias_probability_upper_bound: float
+    estimated_shift_cycles: int
+    estimated_capture_cycles: int
+    estimated_total_cycles: int
+
+    def to_dict(self) -> dict:
+        return {
+            "schema": "openeda-lbist-plan-v1",
+            "schema_revision": 2,
+            "scan_chains": self.scan_chains,
+            "patterns": self.patterns,
+            "scan_length": self.scan_length,
+            "capture_cycles": self.capture_cycles,
+            "prpg": {
+                "width": self.prpg_width,
+                "taps": list(self.prpg_taps),
+                "seed": self.prpg_seed,
+                "known_primitive_default": self.primitive_prpg_default,
+            },
+            "misr": {
+                "width": self.misr_width,
+                "taps": list(self.misr_taps),
+                "seed": self.misr_seed,
+                "known_primitive_default": self.primitive_misr_default,
+            },
+            "alias_probability_upper_bound": self.alias_probability_upper_bound,
+            "estimated_shift_cycles": self.estimated_shift_cycles,
+            "estimated_capture_cycles": self.estimated_capture_cycles,
+            "estimated_total_cycles": self.estimated_total_cycles,
+            "schedule": {
+                "per_pattern_shift_cycles": self.scan_length,
+                "per_pattern_capture_cycles": self.capture_cycles,
+                "per_pattern_total_cycles": self.scan_length + self.capture_cycles,
+            },
+            "notes": [
+                "Deterministic PRPG/MISR LBIST architecture model; not production ATPG-equivalent LBIST qualification.",
+                "Alias estimate assumes random independent error signatures and ideal MISR behavior.",
+                "The cycle estimate models scan shifting plus explicit capture cycles per pattern.",
+                "X-bounding/masking, at-speed launch/capture clock implementation, test points, power limits, and achieved fault coverage require design-specific analysis.",
+            ],
+        }
+
+
+def plan_lbist(
+    scan_chains: int,
+    *,
+    patterns: int = 1024,
+    scan_length: int = 1,
+    capture_cycles: int = 1,
+    prpg_width: int = 16,
+    misr_width: int = 16,
+    prpg_taps: list[int] | tuple[int, ...] | None = None,
+    misr_taps: list[int] | tuple[int, ...] | None = None,
+    prpg_seed: int = 1,
+    misr_seed: int = 0,
+) -> LBISTPlan:
+    """Build a deterministic logic-BIST PRPG/MISR architecture and cycle plan."""
+    if scan_chains < 1:
+        raise ValueError("scan_chains must be >= 1")
+    if patterns < 1:
+        raise ValueError("patterns must be >= 1")
+    if scan_length < 1:
+        raise ValueError("scan_length must be >= 1")
+    if capture_cycles < 1:
+        raise ValueError("capture_cycles must be >= 1")
+    ptaps, pprimitive = _lbist_taps(prpg_width, prpg_taps)
+    mtaps, mprimitive = _lbist_taps(misr_width, misr_taps)
+    pmask = (1 << prpg_width) - 1
+    mmask = (1 << misr_width) - 1
+    prpg_seed = int(prpg_seed) & pmask
+    misr_seed = int(misr_seed) & mmask
+    if prpg_seed == 0:
+        raise ValueError("PRPG seed must be non-zero for an XOR-feedback LFSR")
+    alias = 2.0 ** (-misr_width)
+    shift_cycles = int(patterns) * int(scan_length)
+    capture_total = int(patterns) * int(capture_cycles)
+    return LBISTPlan(
+        scan_chains=int(scan_chains), patterns=int(patterns), scan_length=int(scan_length), capture_cycles=int(capture_cycles),
+        prpg_width=int(prpg_width), misr_width=int(misr_width),
+        prpg_taps=ptaps, misr_taps=mtaps, prpg_seed=prpg_seed, misr_seed=misr_seed,
+        primitive_prpg_default=pprimitive, primitive_misr_default=mprimitive,
+        alias_probability_upper_bound=alias, estimated_shift_cycles=shift_cycles,
+        estimated_capture_cycles=capture_total, estimated_total_cycles=shift_cycles + capture_total,
+    )
+
+
+def _sv_xor_for_taps(signal: str, width: int, taps: tuple[int, ...]) -> str:
+    # Polynomial exponent k maps to state bit k-1 in the one-based tap notation.
+    return " ^ ".join(f"{signal}[{k-1}]" for k in taps) or "1'b0"
+
+
+def write_lbist_wrapper_sv(plan: LBISTPlan, path: str | Path, *, module_name: str = "openeda_lbist") -> Path:
+    """Emit a synthesizable PRPG/MISR LBIST scan/capture sequencer skeleton.
+
+    The generated controller separates scan shifting from capture windows using
+    ``scan_enable`` and ``capture_enable``.  Clock generation/gating, X-bounding,
+    scan insertion and at-speed launch/capture remain integration responsibilities.
+    """
+    if not module_name.replace("_", "a").isalnum():
+        raise ValueError("module_name must be a simple SystemVerilog identifier")
+    nc, pw, mw = plan.scan_chains, plan.prpg_width, plan.misr_width
+    pcw = max(1, math.ceil(math.log2(plan.patterns + 1)))
+    scw = max(1, math.ceil(math.log2(plan.scan_length + 1)))
+    ccw = max(1, math.ceil(math.log2(plan.capture_cycles + 1)))
+    pfeedback = _sv_xor_for_taps("prpg", pw, plan.prpg_taps)
+    mfeedback = _sv_xor_for_taps("misr", mw, plan.misr_taps)
+    prpg_shift = f"{{prpg[{pw-2}:0], prpg_feedback}}"
+    misr_shift = f"{{misr[{mw-2}:0], misr_feedback}}"
+    lines = [
+        "// Generated by OpenEDA Toolkit: deterministic PRPG/MISR LBIST wrapper.",
+        "// Architecture skeleton only: qualify X-handling, capture clocks, power and coverage before silicon use.",
+        f"module {module_name}(",
+        "  input  logic clk, rst_n, start,",
+        f"  input  logic [{nc-1}:0] scan_out_from_chains,",
+        "  output logic busy, done, scan_enable, capture_enable,",
+        f"  output logic [{nc-1}:0] scan_in_to_chains,",
+        f"  output logic [{mw-1}:0] signature,",
+        f"  output logic [{pw-1}:0] prpg_state",
+        ");",
+        f"  localparam int PATTERNS = {plan.patterns};",
+        f"  localparam int SCAN_LENGTH = {plan.scan_length};",
+        f"  localparam int CAPTURE_CYCLES = {plan.capture_cycles};",
+        "  typedef enum logic [1:0] {IDLE, SHIFT, CAPTURE} state_t;",
+        "  state_t state;",
+        f"  logic [{pw-1}:0] prpg, prpg_next;",
+        f"  logic [{mw-1}:0] misr, misr_next;",
+        f"  logic [{pcw-1}:0] pattern_count;",
+        f"  logic [{scw-1}:0] shift_count;",
+        f"  logic [{ccw-1}:0] capture_count;",
+        "  logic prpg_feedback, misr_feedback;",
+        f"  assign prpg_feedback = {pfeedback};",
+        f"  assign misr_feedback = {mfeedback};",
+        "  always_comb begin",
+        f"    prpg_next = {prpg_shift};",
+        f"    misr_next = {misr_shift};",
+    ]
+    for chain in range(nc):
+        lines.append(f"    misr_next[{chain % mw}] = misr_next[{chain % mw}] ^ scan_out_from_chains[{chain}];")
+    lines += ["  end"]
+    for chain in range(nc):
+        a = chain % pw
+        b = (chain * 5 + 1) % pw
+        expr = f"prpg[{a}]" if a == b else f"prpg[{a}] ^ prpg[{b}]"
+        lines.append(f"  assign scan_in_to_chains[{chain}] = {expr};")
+    lines += [
+        "  assign scan_enable = busy && (state == SHIFT);",
+        "  assign capture_enable = busy && (state == CAPTURE);",
+        "  assign signature = misr;",
+        "  assign prpg_state = prpg;",
+        "  always_ff @(posedge clk or negedge rst_n) begin",
+        "    if (!rst_n) begin",
+        f"      prpg <= {pw}'h{plan.prpg_seed:x};",
+        f"      misr <= {mw}'h{plan.misr_seed:x};",
+        "      pattern_count <= '0; shift_count <= '0; capture_count <= '0;",
+        "      state <= IDLE; busy <= 1'b0; done <= 1'b0;",
+        "    end else begin",
+        "      done <= 1'b0;",
+        "      case (state)",
+        "        IDLE: begin",
+        "          busy <= 1'b0;",
+        "          if (start) begin",
+        f"            prpg <= {pw}'h{plan.prpg_seed:x};",
+        f"            misr <= {mw}'h{plan.misr_seed:x};",
+        "            pattern_count <= '0; shift_count <= '0; capture_count <= '0;",
+        "            busy <= 1'b1; state <= SHIFT;",
+        "          end",
+        "        end",
+        "        SHIFT: begin",
+        "          busy <= 1'b1; prpg <= prpg_next; misr <= misr_next;",
+        "          if (shift_count == SCAN_LENGTH-1) begin",
+        "            shift_count <= '0; capture_count <= '0; state <= CAPTURE;",
+        "          end else shift_count <= shift_count + 1'b1;",
+        "        end",
+        "        CAPTURE: begin",
+        "          busy <= 1'b1;",
+        "          if (capture_count == CAPTURE_CYCLES-1) begin",
+        "            capture_count <= '0;",
+        "            if (pattern_count == PATTERNS-1) begin",
+        "              busy <= 1'b0; done <= 1'b1; state <= IDLE;",
+        "            end else begin",
+        "              pattern_count <= pattern_count + 1'b1; state <= SHIFT;",
+        "            end",
+        "          end else capture_count <= capture_count + 1'b1;",
+        "        end",
+        "        default: state <= IDLE;",
+        "      endcase",
+        "    end",
+        "  end",
+        "endmodule",
+        "",
+    ]
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines), encoding="utf-8")
+    return out

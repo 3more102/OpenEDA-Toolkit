@@ -1,0 +1,11 @@
+{
+  "cell_early": [0.98, 0.99, 1.0],
+  "cell_late": [1.08, 1.05, 1.03],
+  "net_early": [0.95, 0.97, 0.99],
+  "net_late": [1.10, 1.07, 1.04],
+  "distance_bins_um": [25, 100, 300],
+  "cell_early_distance": [1.0, 1.0, 1.0],
+  "cell_late_distance": [1.0, 1.01, 1.02],
+  "net_early_distance": [1.0, 0.99, 0.98],
+  "net_late_distance": [1.0, 1.05, 1.12]
+}

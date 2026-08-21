@@ -1,0 +1,20 @@
+*SPEF "IEEE 1481-1998"
+*C_UNIT 1 PF
+*R_UNIT 1 OHM
+*D_NET victim 0.050
+*CONN
+*P victim I
+*CAP
+1 victim 0.010
+2 victim:1 0.020
+3 victim:2 0.020
+4 victim:1 aggressor:1 0.010
+*RES
+1 victim victim:1 100
+2 victim:1 victim:2 200
+*END
+*D_NET aggressor 0.010
+*CONN
+*CAP
+1 aggressor:1 0.010
+*END

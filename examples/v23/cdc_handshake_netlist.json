@@ -1,0 +1,20 @@
+{
+  "name": "cdc_handshake_demo",
+  "ports": {
+    "clk_a": {"direction": "input", "net": "clk_a_net"},
+    "clk_b": {"direction": "input", "net": "clk_b_net"},
+    "req_out": {"direction": "output", "net": "req_sync_q2"},
+    "ack_out": {"direction": "output", "net": "ack_sync_q2"}
+  },
+  "cell_types": {
+    "DFF": {"inputs": ["CLK", "D"], "outputs": ["Q"]}
+  },
+  "cells": [
+    {"name": "req_src", "type": "DFF", "connections": {"CLK": "clk_a_net", "Q": "req_src_q"}},
+    {"name": "req_sync1", "type": "DFF", "connections": {"CLK": "clk_b_net", "D": "req_src_q", "Q": "req_sync_q1"}},
+    {"name": "req_sync2", "type": "DFF", "connections": {"CLK": "clk_b_net", "D": "req_sync_q1", "Q": "req_sync_q2"}},
+    {"name": "ack_src", "type": "DFF", "connections": {"CLK": "clk_b_net", "Q": "ack_src_q"}},
+    {"name": "ack_sync1", "type": "DFF", "connections": {"CLK": "clk_a_net", "D": "ack_src_q", "Q": "ack_sync_q1"}},
+    {"name": "ack_sync2", "type": "DFF", "connections": {"CLK": "clk_a_net", "D": "ack_sync_q1", "Q": "ack_sync_q2"}}
+  ]
+}

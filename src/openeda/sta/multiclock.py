@@ -12,9 +12,14 @@ from .engine import (
     _launch_clock_node,
     _propagate_from_sources,
     build_timing_graph,
+    _normalize_case_analysis,
+    _propagate_case_analysis,
+    _active_arcs_for_cell,
+    _active_checks_for_cell,
+    _case_analysis_summary,
 )
 from .library import TimingLibrary
-from .aocv import normalize_aocv
+from .aocv import normalize_aocv, normalize_distance_map
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,7 @@ class MultiClockSTAResult:
     crpr_enabled: bool = False
     crpr_recovery_total: float = 0.0
     aocv: dict = field(default_factory=dict)
+    case_analysis: dict = field(default_factory=dict)
 
     @property
     def setup_checks(self) -> tuple[DomainTimingCheck, ...]:
@@ -126,6 +132,7 @@ class MultiClockSTAResult:
             "crpr_enabled": self.crpr_enabled,
             "crpr_recovery_total": round(self.crpr_recovery_total, 12),
             "aocv": self.aocv,
+            "case_analysis": self.case_analysis,
             "cut_paths": list(self.cut_paths),
             "top_paths": list(self.top_paths),
             "setup_checks": [x.to_dict() for x in sorted(self.setup_checks, key=lambda x: (x.slack, x.endpoint, x.launch_clock))],
@@ -202,14 +209,16 @@ def analyze_multiclock_timing(
     max_paths: int = 10,
     crpr: bool = False,
     aocv=None,
+    aocv_distances=None,
+    case_analysis: dict[str, int | bool] | None = None,
 ) -> MultiClockSTAResult:
     """Run domain-aware max/min STA for the explicit-clock SDC subset.
 
     The engine tracks launch domains independently, so asynchronous/false paths
     are removed before worst-path selection instead of being hidden by a scalar
-    arrival envelope. Generated clocks currently support divide/multiply period
-    relationships and explicit port/pin roots; phase/edge-list waveforms remain
-    outside this lightweight engine.
+    arrival envelope. Generated clocks support divide/multiply ratios, inversion,
+    and three-edge/edge-shift waveform transforms.  Resolved phase offsets are
+    applied to the generated clock root before clock-tree propagation.
     """
     if not constraints.clocks:
         raise ValueError("multi-clock STA requires at least one parsed clock")
@@ -218,10 +227,13 @@ def analyze_multiclock_timing(
     if max_paths < 0:
         raise ValueError("max_paths cannot be negative")
     aocv = normalize_aocv(aocv)
+    aocv_distances = normalize_distance_map(aocv_distances)
     input_slews = input_slews or {}
     output_loads = output_loads or {}
     table_mode = bool(use_tables and any(a.delay_tables or a.transition_tables for c in library.cells.values() for a in c.arcs))
-    graph = build_timing_graph(netlist, library, wire_delay=wire_delay, wire_delay_min=wire_delay_min, net_delays=net_delays)
+    case_summary = _case_analysis_summary(netlist, library, case_analysis)
+    canonical_case, case_net_values, _case_propagation = _propagate_case_analysis(netlist, library, case_analysis)
+    graph = build_timing_graph(netlist, library, wire_delay=wire_delay, wire_delay_min=wire_delay_min, net_delays=net_delays, case_analysis=canonical_case)
     order = graph.topological_order()
     loads = _net_loads(netlist, library, {k: float(v) for k, v in output_loads.items()})
     cell_early_derate, cell_late_derate, _, _ = _derate_tuple(constraints.derates)
@@ -242,6 +254,9 @@ def analyze_multiclock_timing(
                 initial_early = source_state["early"][root]
             if math.isfinite(source_state["late"].get(root, -math.inf)):
                 initial_late = source_state["late"][root]
+        if clock.generated and clock.phase_offset:
+            initial_early += clock.phase_offset
+            initial_late += clock.phase_offset
         late, early, pred_late, pred_early, slew_late, slew_early, _, _ = _propagate_from_sources(
             graph,
             order,
@@ -255,6 +270,8 @@ def analyze_multiclock_timing(
             use_tables=table_mode,
             derates=constraints.derates,
             aocv=aocv,
+            aocv_distances=aocv_distances,
+            case_analysis=canonical_case,
         )
         clock_state[name] = {
             "root": root,
@@ -326,7 +343,7 @@ def analyze_multiclock_timing(
             if cell_domains[cell.name] != launch_name:
                 continue
             state = clock_state[launch_name]
-            for arc in library.arcs_for(cell.type, kinds={"clock_to_q"}):
+            for arc in _active_arcs_for_cell(cell, library, {"clock_to_q"}, canonical_case, case_net_values):
                 if arc.src not in cell.connections or arc.dst not in cell.connections:
                     continue
                 ck = pin_node(cell.name, arc.src)
@@ -344,8 +361,9 @@ def analyze_multiclock_timing(
                     early_d, late_d = arc.early_delay, arc.delay
                     out_slew_late = state["slew_late"].get(ck, clock_slew)
                     out_slew_early = state["slew_early"].get(ck, clock_slew)
-                late = state["late"][ck] + late_d * cell_late_derate * (aocv.factor("cell", "late", 1) if aocv else 1.0)
-                early = state["early"][ck] + early_d * cell_early_derate * (aocv.factor("cell", "early", 1) if aocv else 1.0)
+                cell_distance = aocv_distances.get(cell.name)
+                late = state["late"][ck] + late_d * cell_late_derate * (aocv.factor("cell", "late", 1, distance_um=cell_distance) if aocv else 1.0)
+                early = state["early"][ck] + early_d * cell_early_derate * (aocv.factor("cell", "early", 1, distance_um=cell_distance) if aocv else 1.0)
                 if late > max_sources.get(q, -math.inf):
                     max_sources[q] = late
                     source_slew_max[q] = out_slew_late
@@ -366,13 +384,15 @@ def analyze_multiclock_timing(
             use_tables=table_mode,
             derates=constraints.derates,
             aocv=aocv,
+            aocv_distances=aocv_distances,
+            case_analysis=canonical_case,
         )
         # Stitch clock-to-Q ancestry into reported paths.
         for cell in sequential_cells:
             if cell_domains[cell.name] != launch_name:
                 continue
             state = clock_state[launch_name]
-            for arc in library.arcs_for(cell.type, kinds={"clock_to_q"}):
+            for arc in _active_arcs_for_cell(cell, library, {"clock_to_q"}, canonical_case, case_net_values):
                 if arc.src not in cell.connections or arc.dst not in cell.connections:
                     continue
                 ck = pin_node(cell.name, arc.src)
@@ -407,7 +427,7 @@ def analyze_multiclock_timing(
         capture_clock = constraints.clocks[capture_name]
         capture_state = clock_state[capture_name]
         uncertainty = constraints.clock_uncertainty_for(capture_name)
-        for lib_check in library.checks_for(cell.type):
+        for lib_check in _active_checks_for_cell(cell, library, canonical_case, case_net_values):
             if lib_check.data_pin not in cell.connections or lib_check.clock_pin not in cell.connections:
                 continue
             data_node = pin_node(cell.name, lib_check.data_pin)
@@ -561,5 +581,6 @@ def analyze_multiclock_timing(
         constraints.derates.to_dict(),
         bool(crpr),
         sum(c.crpr for c in checks),
-        aocv.to_dict() if aocv else {},
+        {**aocv.to_dict(), "distance_annotations": len(aocv_distances)} if aocv else {},
+        case_summary,
     )

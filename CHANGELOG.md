@@ -1,5 +1,110 @@
 # Changelog
 
+## 3.0.0 — unified cross-analysis closure platform
+
+- Added a project-wide `openeda closure build` ledger that normalizes machine findings from design consistency, CDC protocol, RDC reset intent, constraint coverage, internal STA, clock-tree, IR-network and generic OpenEDA reports into one stable issue schema.
+- Added deterministic `OE-...` issue identities designed to persist across run directories and ordinary message wording changes when an explicit design object is available.
+- Added auditable project-wide closure waivers with glob matching, exact issue-ID targeting, mandatory justification, optional expiry, used/unused/expired auditing, and conservative overlap handling. Multiple active waivers matching one issue are now reported as a conflict and do not silently close the issue.
+- Added closure gating on unwaived ERROR/FATAL findings, while waived findings remain visible in the ledger.
+- Added `openeda closure diff` with `NEW`, `RESOLVED`, and `PERSISTENT` issue classification plus waiver/severity-change tracking and optional CI failure on newly introduced errors.
+- Added a self-contained closure HTML dashboard and public Python APIs for issue extraction, ledger construction, waiver loading, diffing and HTML generation.
+- Added runnable v3.0 examples and documentation. The closure layer explicitly preserves the signoff scope of each underlying analyzer rather than promoting screening results into signoff claims.
+
+## 2.9.0 — multi-voltage power intent and explicit UPF subset inventory
+
+- Added an explicit low-power power-intent JSON model for power domains, nominal voltages, top-level port domains, level-shifter strategies, isolation strategies, retention strategies and named power states.
+- Added `openeda power-intent-check` and public Python APIs for structural multi-voltage implementation auditing. Functional crossings are traced through chains of declared interface cell types instead of treating level shifters/isolation cells as ordinary endpoints.
+- Added voltage-aware level-shifter requirements, power-state-aware isolation requirements (`source=OFF`, `sink=ON`), evidence of matched interface instances, and deterministic per-crossing PASS/ERROR reporting.
+- Added retention implementation checks that match selected state elements and verify their implemented cell types and domain ownership.
+- Added domain-overlap, unassigned-domain, incomplete-power-state and empty-retention-selector diagnostics.
+- Added `openeda upf-info`, a transparent inventory parser for an explicitly enumerated IEEE 1801/UPF command subset. Unsupported commands remain visible and can fail CI with `--fail-on-unsupported`; the parser does not claim full UPF semantic elaboration.
+- Added runnable v2.9 examples, CLI/API regressions, and machine-readable reports that explicitly label the analysis as structural/non-signoff.
+
+## 2.8.0 — propagated case analysis and formal CDC/RDC property packs
+
+- Added Liberty output `function` preservation in JSON/Liberty timing libraries and fixed-point Boolean constant propagation across combinational cells. Explicit `set_case_analysis` values can now propagate through gates/MUX logic before conditional timing/check arcs are evaluated; sequential state is deliberately not inferred.
+- Added propagated-net/pin evidence, unresolved function outputs and conservative unknown-policy reporting to STA case-analysis summaries.
+- Added public `resolve_case_analysis` API and `openeda case-propagate` for debugging propagated mode constants without running a full timing analysis.
+- Added `openeda formal-intent-pack` and public property-pack generation APIs. Exact CDC Gray/handshake/bundled-data intent and temporal reset intent can produce backend-neutral SVA checker modules, optional bind templates and a machine-readable manifest.
+- Formal intent packs explicitly record `proof_executed: false`, `proof_status: NOT_RUN`, and `formal_signoff_claimed: false`; wildcard/unmapped intent is reported as unresolved rather than guessed.
+- Added reset dependency and minimum synchronized-release-cycle properties, plus runnable v2.8 examples and CLI/API regressions.
+
+## 2.7.0 — annotated timing waveforms, temporal reset sequencing, and reproducibility bundles
+
+- Added `openeda timing-waveform` to reconstruct an explanatory setup/hold timing waveform from OpenEDA timing reports, including launch/capture edges, data arrival, required time, slack, setup/hold windows and clock uncertainty. The command emits standalone SVG plus optional machine-readable JSON and explicitly distinguishes the reconstruction from event-driven logic simulation.
+- Added a public timing-waveform API with deterministic marker/view metadata suitable for CI artifacts and documentation.
+- Added `openeda rdc-temporal` for dynamic VCD evidence of reset assertion width, synchronized deassertion latency in destination clock cycles, optional raw deassert edge alignment, X/Z warnings, and dependency-ordered reset release. Reports explicitly state `formal_proof: false`; unexercised behavior is not promoted to formal proof.
+- Added temporal reset-intent JSON loading and public Python APIs.
+- Added `openeda repro-bundle` to convert an environment profile into a reproducibility handoff directory containing the captured environment, a toolchain lock, deterministic artifact hashes, a Containerfile skeleton and an optional copied OpenEDA wheel. The bundle records `built_container_image: false` and does not fabricate provisioning of unavailable EDA tools.
+- Added runnable v2.7 examples and API/CLI regressions. The full regression reached 267 passing tests before example/version release checks were added.
+
+## 2.6.0 — distributed RC SI screening, path visualization and environment reproducibility
+
+- Added a dependency-free distributed victim-RC transient crosstalk screener with SPEF resistor/ground-cap/coupling-cap topology extraction, backward-Euler integration, receiver waveforms, peak-noise metrics and optional threshold-crossing evidence. The model remains explicitly non-signoff.
+- Added `openeda distributed-si` plus public Python APIs for topology parsing and transient screening.
+- Added standalone SVG timing-path rendering from built-in/OpenEDA timing JSON, including path order and per-node arrival/required/slack annotation when available.
+- Added `openeda timing-path-svg` and public rendering APIs.
+- Added reproducible environment profiles containing OpenEDA/Python/platform/tool discovery and best-effort version strings, deterministic SHA-256 profile identity, and machine-readable environment drift comparison.
+- Added `openeda env-profile capture/compare` with optional CI fail-on-change behavior.
+- Added runnable v2.6 examples and API/CLI regression coverage; the full regression reached 253 passing tests before release packaging.
+
+
+## 2.5.0 — coupling-risk triage, clock-tree quality and resistive IR-network analysis
+
+- Added directional SPEF aggressor/victim coupling ranking with optional per-net activity weighting, coupling fractions, transparent risk scores, and worst-case incremental R*C delay estimates.
+- Added `openeda spef-coupling-rank` with optional top-N filtering, minimum coupling threshold, JSON activity maps, and machine-readable reports.
+- Added an explicit clock-tree quality analyzer for additive segment delay, sink latency, skew, path depth, fanout, limit checks, worst sink pair evidence, and CI fail-on-violation behavior.
+- Added `openeda clock-tree-check` and public Python clock-tree APIs. The model is topology-based early analysis and does not claim CTS/signoff extraction.
+- Added a dependency-free linear DC resistive network solver with multiple fixed-voltage source nodes, static current sinks, branch currents, resistive loss, per-node voltage/drop, disconnected-node detection, and optional drop limits.
+- Added `openeda ir-network` and public Python IR-network APIs. The solver is an analytical screening model and not a replacement for qualified PDNSim/foundry IR/EM signoff.
+- Added runnable v2.5 examples and dedicated API/CLI regressions. The full regression reached 244 passing tests before version/documentation packaging.
+
+## 2.4.0 — conditional Liberty timing and dynamic temporal CDC evidence
+
+- Added Liberty `when` preservation and three-state Boolean evaluation for combinational timing arcs, clock-to-Q arcs and setup/hold/recovery/removal timing checks.
+- Added SDC `set_case_analysis` for explicit ports/pins plus repeatable STA CLI `--case-analysis TARGET=0/1`; conditions proven false are removed while unknown conditions are retained conservatively.
+- Added case-analysis evidence to STA/MMMC reports, including normalized assignments and enabled/disabled/unknown conditional timing/check counts.
+- Extended Liberty internal-power inspection so conditional `internal_power` arcs can be evaluated with `--pin-value PIN=0/1` using the same conservative unknown policy.
+- Added hierarchy-preserving scalar/vector VCD trace parsing for protocol-level temporal checks.
+- Added `openeda cdc-temporal` for observed Gray one-bit transitions, request/acknowledge completion/latency/request persistence, and bundled-data setup/hold stability windows.
+- Dynamic CDC reports explicitly state `formal_proof: false`; unexercised or X/Z-inconclusive behavior remains WARNING rather than being promoted to PASS.
+- Added v2.4 examples and regression coverage; the final local v2.4 regression reached 233 passing tests, including runnable example regressions.
+
+## 2.3.0 — physical-aware AOCV, CDC protocol intent, and LBIST scheduling
+
+- Added distance-aware AOCV derate bins and placed-DEF HPWL extraction for physical-aware early/late variation screening.
+- Added annotation coverage reporting so omitted and partially placed DEF nets remain explicit rather than silently disappearing.
+- Added reusable `--aocv-distance-map` input for STA and corresponding MMMC configuration support.
+- Added structural CDC protocol-intent auditing for coherent buses, Gray buses, request/acknowledge handshakes, and bundled-data transfers.
+- Added strict CDC intent coverage checks for uncovered crossings and overlapping protocol ownership while preserving temporal proof limitations.
+- Added deterministic PRPG/MISR LBIST planning with primitive-polynomial defaults, seeds, ideal alias-bound reporting, and synthesizable integration RTL.
+- Extended LBIST planning with explicit scan length, capture cycles, shift/capture/total cycle estimates, and a SHIFT/CAPTURE sequencer skeleton exposing `scan_enable` and `capture_enable`.
+- Preserved existing LBIST and AOCV distance schema identifiers with `schema_revision: 2` for backward-compatible machine-readable evolution.
+- Expanded regression coverage from 191 tests in v2.2 to 216 tests before v2.3 release packaging.
+
+## 2.2.0 — reset-intent closure, SRAM repair planning and generated-clock transforms
+
+- Added explicit reset-intent JSON modeling with source port/net/pin selection, active polarity metadata, destination-domain/cell filters, declared reset-tree pass-through cell types, and configurable minimum synchronizer depth.
+- Added structural synchronized-deassertion evidence that recognizes same-domain Q-to-D reset synchronizer chains sharing the declared raw asynchronous reset and classifies target reset pins as synchronized, direct asynchronous, or unproven.
+- Added `openeda rdc-check` with machine-readable `openeda-rdc-intent-v1` reports and optional fail-on-unsafe behavior. The analysis is deliberately structural and does not claim commercial/formal RDC signoff.
+- Added exact deterministic SRAM spare-row/spare-column repair allocation from measured failure coordinates, including best-partial coverage when redundancy is insufficient, logical row/column fuse assignments, and deterministic repair signatures.
+- Added `openeda memory-repair` with batch summaries and optional fail-on-unrepairable CI gating. Physical fuse encodings and macro-specific redundancy mux implementation remain outside the generic model.
+- Extended generated-clock SDC support with `-edges`, `-edge_shift`, and `-invert`, resolving generated period, duty cycle, and phase offset from the source waveform.
+- Applied generated-clock phase offsets at the domain-aware internal STA clock root so phase-transformed capture clocks affect required-time calculations.
+- Added public Python APIs for reset-intent/RDC and memory-repair planning plus runnable v2.2 examples.
+- Expanded regression coverage from 179 to 191 tests before release packaging.
+
+## 2.1.0 — explainable incremental closure and provenance integrity
+
+- Added FlowEngine cache/invalidation explainability with explicit reasons for first-run execution, changed inputs, changed configuration, changed upstream dependency keys, forced execution, disabled resume, and missing/tampered outputs.
+- Extended flow state records with configuration digests, cache-version metadata, and declared tool requirements while preserving compatibility with existing v2 state files.
+- Added `openeda manifest verify` to re-hash recorded project configuration, inputs, and artifacts and detect missing or modified files.
+- Added `openeda manifest diff` to compare environment metadata, tool discovery, input hashes, and artifact hashes across two runs.
+- Added `openeda netlist-diff` for structural ECO/debug comparison of logical netlists, including added/removed/changed ports and cells, cell-type substitutions, pin-connection changes, and net-set changes. The command is explicitly not a substitute for formal equivalence.
+- Upgraded scenario execution to deterministic v2 reports with optional `--jobs` parallel workers, repeatable mode/corner filters, and a mode × corner timing matrix while preserving deterministic result ordering.
+- Corrected roadmap entries that still marked plugin API, run database, automatic hierarchical capacitance mapping, and iterative ECO rollback as future work even though they shipped in v2.0/v2.0.1.
+- Added v2.1 documentation/examples and expanded regression coverage from 170 to 179 tests.
+
 ## 2.0.1 — consolidated v2 orchestration and analysis release
 
 - Consolidated the v2 analysis branch (constraint coverage, exception audit, design checks, timing correlation, scenarios and Pareto DSE) with the v2 orchestration branch (FlowEngine, backend registry and Project API).

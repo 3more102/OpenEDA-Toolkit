@@ -1,0 +1,16 @@
+{
+  "name": "conditional_mux",
+  "ports": {
+    "clk": {"direction": "input", "net": "clk"},
+    "A": {"direction": "input", "net": "a"},
+    "B": {"direction": "input", "net": "b"},
+    "S": {"direction": "input", "net": "s"},
+    "Y": {"direction": "output", "net": "y"}
+  },
+  "cell_types": {
+    "MUX2": {"inputs": ["A", "B", "S"], "outputs": ["Y"]}
+  },
+  "cells": [
+    {"name": "u_mux", "type": "MUX2", "connections": {"A": "a", "B": "b", "S": "s", "Y": "y"}}
+  ]
+}

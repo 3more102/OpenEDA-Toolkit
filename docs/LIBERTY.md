@@ -24,7 +24,7 @@ max_delay = maximum value in the parsed rise/fall timing data
 
 For setup/hold constraints, the largest parsed constraint value is used conservatively.
 
-This gives deterministic early/late timing bounds without requiring a numerical interpolation engine. Axis parsing, slew propagation, load calculation, bilinear interpolation, and conditional arcs are planned next.
+The normalized timing model now carries parsed lookup-table axes, slew/load-dependent bilinear interpolation, propagated transition/load estimates, and early/late envelopes. Conditional timing-arc/check Boolean evaluation with conservative SDC case analysis is supported in v2.4. Full CCS/ECSM waveform propagation remains future work.
 
 ## CLI
 

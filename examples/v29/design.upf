@@ -1,0 +1,11 @@
+create_power_domain PD_CORE -elements {u_core/*}
+create_power_domain PD_AON -elements {u_aon/*}
+create_supply_net VDD_CORE -domain PD_CORE
+create_supply_net VDD_AON -domain PD_AON
+set_domain_supply_net PD_CORE -primary_power_net VDD_CORE
+set_domain_supply_net PD_AON -primary_power_net VDD_AON
+set_level_shifter LS_CORE_AON -domain PD_AON -applies_to inputs -rule low_to_high
+set_isolation ISO_CORE_AON -domain PD_CORE -applies_to outputs -clamp_value 0
+set_retention RET_CORE -domain PD_CORE -elements {u_core/state*}
+add_power_state PD_CORE -state ON
+set_port_attributes -ports {core_in aon_out} -driver_supply VDD_AON

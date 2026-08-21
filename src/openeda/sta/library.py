@@ -5,6 +5,8 @@ import bisect
 import json
 from pathlib import Path
 
+from .conditions import evaluate_condition
+
 
 def _bracket(axis: tuple[float, ...], value: float) -> tuple[int, int, float]:
     """Return clamped interpolation indices and fraction for a monotonic axis."""
@@ -101,6 +103,7 @@ class TimingArc:
     kind: str = "combinational"
     delay_tables: tuple[TimingTable, ...] = ()
     transition_tables: tuple[TimingTable, ...] = ()
+    when: str | None = None
 
     @property
     def early_delay(self) -> float:
@@ -131,6 +134,7 @@ class TimingCheck:
     kind: str
     value: float
     constraint_tables: tuple[TimingTable, ...] = ()
+    when: str | None = None
 
     def evaluate(self, *, data_slew: float = 0.0, clock_slew: float = 0.0) -> float:
         if not self.constraint_tables:
@@ -194,6 +198,7 @@ class TimingCell:
     checks: list[TimingCheck] = field(default_factory=list)
     pin_directions: dict[str, str] = field(default_factory=dict)
     pin_capacitance: dict[str, float] = field(default_factory=dict)
+    pin_functions: dict[str, str] = field(default_factory=dict)
     leakage_power: float | None = None
     internal_power: list[PowerArc] = field(default_factory=list)
     min_pulse_width: dict[str, dict[str, float]] = field(default_factory=dict)
@@ -236,6 +241,7 @@ class TimingLibrary:
                         str(a.get("kind", "combinational")),
                         tuple(TimingTable.from_dict(x) for x in a.get("delay_tables", [])),
                         tuple(TimingTable.from_dict(x) for x in a.get("transition_tables", [])),
+                        a.get("when"),
                     )
                 )
             checks = [
@@ -245,6 +251,7 @@ class TimingLibrary:
                     str(c["kind"]),
                     float(c["value"]),
                     tuple(TimingTable.from_dict(x) for x in c.get("constraint_tables", [])),
+                    c.get("when"),
                 )
                 for c in spec.get("checks", [])
             ]
@@ -254,6 +261,7 @@ class TimingLibrary:
                 checks=checks,
                 pin_directions={str(k): str(v) for k, v in spec.get("pin_directions", {}).items()},
                 pin_capacitance={str(k): float(v) for k, v in spec.get("pin_capacitance", {}).items()},
+                pin_functions={str(k): str(v) for k, v in spec.get("pin_functions", {}).items()},
                 leakage_power=None if spec.get("leakage_power") is None else float(spec.get("leakage_power")),
                 internal_power=[PowerArc.from_dict(x) for x in spec.get("internal_power", [])],
                 min_pulse_width={str(pin): {str(edge): float(v) for edge, v in vals.items()} for pin, vals in spec.get("min_pulse_width", {}).items()},
@@ -292,6 +300,7 @@ class TimingLibrary:
                 name: {
                     "pin_directions": dict(sorted(cell.pin_directions.items())),
                     "pin_capacitance": dict(sorted(cell.pin_capacitance.items())),
+                    **({"pin_functions": dict(sorted(cell.pin_functions.items()))} if cell.pin_functions else {}),
                     **({"leakage_power": cell.leakage_power} if cell.leakage_power is not None else {}),
                     **({"internal_power": [arc.to_dict() for arc in cell.internal_power]} if cell.internal_power else {}),
                     **({"min_pulse_width": cell.min_pulse_width} if cell.min_pulse_width else {}),
@@ -305,6 +314,7 @@ class TimingLibrary:
                             **({"kind": arc.kind} if arc.kind != "combinational" else {}),
                             **({"delay_tables": [t.to_dict() for t in arc.delay_tables]} if arc.delay_tables else {}),
                             **({"transition_tables": [t.to_dict() for t in arc.transition_tables]} if arc.transition_tables else {}),
+                            **({"when": arc.when} if arc.when else {}),
                         }
                         for arc in cell.arcs
                     ],
@@ -315,6 +325,7 @@ class TimingLibrary:
                             "kind": check.kind,
                             "value": check.value,
                             **({"constraint_tables": [t.to_dict() for t in check.constraint_tables]} if check.constraint_tables else {}),
+                            **({"when": check.when} if check.when else {}),
                         }
                         for check in cell.checks
                     ],
@@ -341,25 +352,39 @@ class TimingLibrary:
         cell = self.cells.get(cell_type)
         return 0.0 if cell is None else float(cell.pin_capacitance.get(pin, 0.0))
 
-    def characterize_power(self, cell_type: str, *, input_slew: float = 0.0, output_load: float = 0.0) -> dict:
+    def characterize_power(self, cell_type: str, *, input_slew: float = 0.0, output_load: float = 0.0, pin_values: dict[str, int | bool] | None = None) -> dict:
         if cell_type not in self.cells:
             raise ValueError(f"timing library has no cell model for {cell_type}")
         cell = self.cells[cell_type]
-        arcs = [
-            {
+        values = {str(k): int(v) for k, v in (pin_values or {}).items()}
+        for pin, value in values.items():
+            if value not in {0, 1}:
+                raise ValueError(f"pin value for {pin} must be 0 or 1")
+        arcs = []
+        counts = {"total": 0, "enabled": 0, "disabled": 0, "unknown": 0}
+        for arc in cell.internal_power:
+            state = evaluate_condition(arc.when, values)
+            if arc.when:
+                counts["total"] += 1
+                counts["enabled" if state is True else "disabled" if state is False else "unknown"] += 1
+            if state is False:
+                continue
+            arcs.append({
                 **({"related_pin": arc.related_pin} if arc.related_pin else {}),
                 **({"when": arc.when} if arc.when else {}),
+                **({"condition_state": "enabled" if state is True else "unknown"} if arc.when else {}),
                 **arc.evaluate(input_slew=input_slew, output_load=output_load),
-            }
-            for arc in cell.internal_power
-        ]
+            })
         return {
             "cell": cell_type,
             "input_slew": input_slew,
             "output_load": output_load,
+            "pin_values": dict(sorted(values.items())),
             "power_unit": self.power_unit,
             "leakage_power_unit": self.leakage_power_unit,
             "leakage_power": cell.leakage_power,
+            "conditional_power_arcs": counts,
+            "unknown_policy": "retain conservatively",
             "internal_power": arcs,
             "internal_power_sum_average": sum(x["average"] for x in arcs),
         }

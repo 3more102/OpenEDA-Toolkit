@@ -1,0 +1,18 @@
+{
+  "schema": "openeda-design-check-v1",
+  "ready": false,
+  "findings": [
+    {
+      "severity": "ERROR",
+      "code": "LEF_MACRO_MISSING",
+      "message": "macro MACRO_X has no physical abstract yet",
+      "object": "MACRO_X"
+    },
+    {
+      "severity": "WARNING",
+      "code": "DEF_COMPONENT_MISSING",
+      "message": "debug instance placement remains pending",
+      "object": "u_dbg"
+    }
+  ]
+}

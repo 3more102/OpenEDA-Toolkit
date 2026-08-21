@@ -16,6 +16,7 @@ from .gf180 import discover_gf180, write_gf180_workspace
 from .gds import StreamoutConfig, run_streamout
 from .lint import lint_file
 from .netlist import Netlist, build_connectivity_graph, from_yosys_json, write_structural_verilog
+from .netlist_diff import compare_netlist_files
 from .pdk import PDKManifest, validate_pdk_manifest
 from .power import parse_vcd_activity, parse_saif_activity, estimate_dynamic_power, estimate_hierarchical_power, derive_hierarchical_capacitance
 from .spef import SPEFParasitics
@@ -23,15 +24,18 @@ from .mmmc import TimingView, analyze_mmmc
 from .metrics import collect_physical_metrics
 from .sky130 import discover_sky130, write_sky130_workspace
 from .reports import write_html_report, summarize_qor, compare_qor, append_qor_history, read_qor_history
-from .advanced_dft import plan_scan_compression, diagnose_from_atpg_report, build_jtag_plan, tap_next_state, load_memory_specs, march_c_minus_plan, write_scan_compression_sv, write_jtag_tap_sv, write_mbist_controller_skeleton
+from .advanced_dft import plan_scan_compression, diagnose_from_atpg_report, build_jtag_plan, tap_next_state, load_memory_specs, march_c_minus_plan, write_scan_compression_sv, write_jtag_tap_sv, write_mbist_controller_skeleton, plan_lbist, write_lbist_wrapper_sv
 from .dashboard import write_qor_dashboard
 from .cdc import analyze_cdc
 from .cdc_advanced import load_cdc_waivers, apply_cdc_waivers
+from .cdc_protocol import load_cdc_protocol_intents, analyze_cdc_protocols
+from .cdc_temporal import analyze_cdc_temporal
 from .eco import plan_eco, build_openroad_eco_script, load_report
 from .eco_iterative import optimize_eco_candidates, load_reports
 from .dse import generate_floorplan_points, write_dse_manifest, rank_dse_results, pareto_front
 from .timing_dashboard import write_timing_dashboard
 from .formal import FormalConfig, run_formal
+from .formal_intent import generate_formal_intent_pack
 from .platforms import discover_asap7, discover_ihp_sg13g2, write_orfs_workspace
 from .sdc import parse_sdc, validate_sdc
 from .constraint_coverage import analyze_constraint_coverage
@@ -39,7 +43,7 @@ from .design_check import analyze_design_consistency
 from .correlation import correlate_timing
 from .exception_analysis import analyze_timing_exceptions
 from .scenarios import expand_scenarios, run_internal_scenarios
-from .sta import TimingLibrary, analyze_timing, analyze_multiclock_timing
+from .sta import TimingLibrary, analyze_timing, analyze_multiclock_timing, derive_def_edge_distances, derive_def_edge_distance_report, normalize_distance_map, resolve_case_analysis
 from .tools import discover_tools
 from .signoff import run_magic_extract_spice
 from .verilog import analyze_file
@@ -49,9 +53,23 @@ from .def_parser import parse_def
 from .physical_analytics import analyze_physical
 from .run_db import record_run, list_runs, get_run, compare_runs, evaluate_regression
 from .power_grid import load_power_grid_spec, analyze_power_grid, load_em_nets, screen_em
+from .clock_tree import load_clock_tree_spec, analyze_clock_tree
+from .ir_network import load_ir_network_spec, analyze_ir_network
+from .distributed_si import parse_distributed_spef_net, simulate_crosstalk_transient
+from .timing_path_visual import write_timing_path_svg
+from .timing_waveform import write_timing_waveform
+from .environment_profile import capture_environment_profile, write_environment_profile, load_environment_profile, compare_environment_profiles
+from .repro_bundle import generate_reproducibility_bundle
 from .flow_graph import write_flow_graph
 from .plugins import load_plugin
 from .plugin_runner import run_plugin_pipeline
+from .provenance import verify_run_manifest, diff_run_manifests
+from .rdc import load_reset_intents, analyze_rdc_intent
+from .rdc_temporal import load_temporal_reset_intents, analyze_rdc_temporal
+from .memory_repair import load_memory_repair_specs, plan_memory_repairs
+from .power_intent import load_power_intent, analyze_power_intent
+from .upf_subset import parse_upf_subset
+from .closure import build_closure_from_files, diff_closure_ledgers, write_closure_html
 
 
 def _print_json(obj) -> None: print(json.dumps(obj, indent=2))
@@ -111,6 +129,19 @@ def _parse_delay_items(items):
         n,v=item.split("=",1); result[n.strip()]=float(v)
     return result
 
+def _parse_case_items(items):
+    result={}
+    for item in items or []:
+        if "=" not in item:
+            raise ValueError(f"case analysis must use TARGET=0 or TARGET=1 syntax: {item}")
+        name,value=item.split("=",1); name=name.strip(); value=value.strip()
+        if value not in {"0","1"}:
+            raise ValueError(f"case analysis value must be 0 or 1: {item}")
+        if not name:
+            raise ValueError(f"case analysis target cannot be empty: {item}")
+        result[name]=int(value)
+    return result
+
 def cmd_sdc_check(args):
     constraints=parse_sdc(args.file)
     result={"constraints":constraints.to_dict()}
@@ -126,9 +157,24 @@ def cmd_scenarios_list(args):
     _print_json({"schema":"openeda-scenario-list-v1","count":len(rows),"scenarios":rows}); return 0
 
 def cmd_scenarios_run(args):
-    result=run_internal_scenarios(args.config)
+    result=run_internal_scenarios(args.config,jobs=args.jobs,modes=args.mode,corners=args.corner)
     _maybe_write_report(result,args.output); _print_json(result)
     return 0 if result["summary"]["failed"] == 0 else 1
+
+def cmd_netlist_diff(args):
+    result=compare_netlist_files(args.baseline,args.current,baseline_top=args.baseline_top,current_top=args.current_top)
+    _maybe_write_report(result,args.output); _print_json(result)
+    return 0
+
+def cmd_manifest_verify(args):
+    result=verify_run_manifest(args.manifest,verify_inputs=not args.no_inputs,verify_artifacts=not args.no_artifacts)
+    _maybe_write_report(result,args.output); _print_json(result)
+    return 0 if result["success"] else 1
+
+def cmd_manifest_diff(args):
+    result=diff_run_manifests(args.baseline,args.current)
+    _maybe_write_report(result,args.output); _print_json(result)
+    return 0
 
 def cmd_constraint_coverage(args):
     nl=_load_sta_netlist(Path(args.netlist),top=args.top)
@@ -172,8 +218,16 @@ def cmd_sta(args):
     else: period=args.clock_period; ins={}; outs={}; clock=args.clock_port; unc=args.clock_uncertainty
     ins.update(_parse_delay_items(args.input_delay)); outs.update(_parse_delay_items(args.output_delay))
     input_slews=_parse_delay_items(args.input_slew); output_loads=_parse_delay_items(args.output_load)
+    case_analysis=dict(constraints.case_analysis) if constraints is not None else {}
+    case_analysis.update(_parse_case_items(args.case_analysis))
     net_delays=None
     si_metadata=None
+    if args.aocv_distance_def:
+        aocv_distances=derive_def_edge_distances(parse_def(args.aocv_distance_def))
+    elif args.aocv_distance_map:
+        aocv_distances=normalize_distance_map(args.aocv_distance_map)
+    else:
+        aocv_distances={}
     if args.spef:
         spef=SPEFParasitics.from_file(args.spef)
         if args.si:
@@ -200,18 +254,33 @@ def cmd_sta(args):
             for name in constraints.clocks:
                 constraints.clock_uncertainties[name]=max(constraints.clock_uncertainties.get(name,0.0),args.clock_uncertainty)
     if constraints is not None and constraints.advanced:
-        r=analyze_multiclock_timing(nl,lib,constraints,wire_delay=args.wire_delay,wire_delay_min=args.wire_delay_min,input_slews=input_slews,output_loads=output_loads,clock_slew=args.clock_slew,use_tables=not args.no_tables,net_delays=net_delays,max_paths=args.max_paths,crpr=args.crpr,aocv=args.aocv)
+        r=analyze_multiclock_timing(nl,lib,constraints,wire_delay=args.wire_delay,wire_delay_min=args.wire_delay_min,input_slews=input_slews,output_loads=output_loads,clock_slew=args.clock_slew,use_tables=not args.no_tables,net_delays=net_delays,max_paths=args.max_paths,crpr=args.crpr,aocv=args.aocv,aocv_distances=aocv_distances,case_analysis=case_analysis)
     else:
         waveform = None
         if constraints is not None and constraints.clock_name and constraints.clock_name in constraints.clocks:
             waveform = constraints.clocks[constraints.clock_name].waveform
-        r=analyze_timing(nl,lib,period,input_delays=ins,output_delays=outs,wire_delay=args.wire_delay,wire_delay_min=args.wire_delay_min,clock_port=clock,clock_uncertainty=unc,input_slews=input_slews,output_loads=output_loads,clock_slew=args.clock_slew,use_tables=not args.no_tables,net_delays=net_delays,derates=constraints.derates if constraints is not None else None,max_paths=args.max_paths,clock_waveform=waveform,crpr=args.crpr,aocv=args.aocv)
+        r=analyze_timing(nl,lib,period,input_delays=ins,output_delays=outs,wire_delay=args.wire_delay,wire_delay_min=args.wire_delay_min,clock_port=clock,clock_uncertainty=unc,input_slews=input_slews,output_loads=output_loads,clock_slew=args.clock_slew,use_tables=not args.no_tables,net_delays=net_delays,derates=constraints.derates if constraints is not None else None,max_paths=args.max_paths,clock_waveform=waveform,crpr=args.crpr,aocv=args.aocv,aocv_distances=aocv_distances,case_analysis=case_analysis)
     report=r.to_dict()
     if constraints is not None: report["constraints"]=constraints.to_dict()
     if si_metadata is not None: report["signal_integrity"]=si_metadata
     if args.report:
         p=Path(args.report); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(json.dumps(report,indent=2)); report["report_path"]=str(p)
     _print_json(report); return 0 if r.met_timing else 1
+
+def _load_activity_map(path: str | None) -> dict[str, float] | None:
+    if not path:
+        return None
+    raw=json.loads(Path(path).read_text(encoding="utf-8"))
+    if isinstance(raw,dict) and "activity" in raw:
+        raw=raw["activity"]
+    if not isinstance(raw,dict):
+        raise ValueError("activity map must be a JSON object or {'activity': {...}}")
+    return {str(k):float(v) for k,v in raw.items()}
+
+def cmd_spef_coupling_rank(args):
+    spef=SPEFParasitics.from_file(args.file)
+    result=spef.coupling_risk_summary(activity=_load_activity_map(args.activity),top=args.top,minimum_coupling_f=args.minimum_coupling)
+    _maybe_write_report(result,args.output); _print_json(result); return 0
 
 def cmd_spef(args):
     spef=SPEFParasitics.from_file(args.file); result=spef.to_dict(include_nets=args.show_nets)
@@ -225,6 +294,43 @@ def cmd_spef(args):
         )
     if args.noise_voltage is not None:
         result["noise"]=spef.noise_summary(supply_voltage=args.noise_voltage,receiver_threshold_fraction=args.noise_threshold_fraction,extra_victim_load_f=args.noise_extra_load)
+    _print_json(result); return 0
+
+
+def cmd_distributed_si(args):
+    model=parse_distributed_spef_net(args.file,args.net)
+    result=simulate_crosstalk_transient(
+        model,driver_node=args.driver_node,receiver_node=args.receiver_node,
+        driver_resistance_ohm=args.driver_resistance,victim_dc_v=args.victim_dc,
+        aggressor_step_v=args.aggressor_step,aggressor_rise_ns=args.aggressor_rise,
+        duration_ns=args.duration,timestep_ns=args.timestep,receiver_threshold_v=args.receiver_threshold,
+    )
+    _maybe_write_report(result,args.output); _print_json(result); return 0
+
+def cmd_timing_path_svg(args):
+    report=json.loads(Path(args.report_file).read_text(encoding="utf-8"))
+    out=write_timing_path_svg(report,args.output,path_index=args.path_index,title=args.title)
+    _print_json({"output":str(out),"path_index":args.path_index}); return 0
+
+def cmd_timing_waveform(args):
+    report=json.loads(Path(args.report_file).read_text(encoding="utf-8"))
+    result=write_timing_waveform(
+        report,args.output,json_output=args.json_output,title=args.title,path_index=args.path_index,
+        clock_period_ns=args.clock_period,launch_edge_ns=args.launch_edge,capture_edge_ns=args.capture_edge,
+        setup_ns=args.setup,hold_ns=args.hold,uncertainty_ns=args.uncertainty,
+    )
+    _print_json(result); return 0
+
+def cmd_env_profile_capture(args):
+    profile=capture_environment_profile(openeda_version=__version__,include_tool_versions=not args.no_tool_versions)
+    write_environment_profile(profile,args.output); _print_json(profile); return 0
+
+def cmd_env_profile_compare(args):
+    result=compare_environment_profiles(load_environment_profile(args.baseline),load_environment_profile(args.current))
+    _maybe_write_report(result,args.output); _print_json(result); return 0 if result["identical"] or not args.fail_on_change else 1
+
+def cmd_repro_bundle(args):
+    result=generate_reproducibility_bundle(args.profile,args.output_dir,wheel=args.wheel,base_image=args.base_image)
     _print_json(result); return 0
 
 def cmd_mmmc(args):
@@ -242,7 +348,20 @@ def cmd_mmmc(args):
         if item.get("spef"):
             sp=Path(item["spef"]); sp=sp if sp.is_absolute() else (base/sp).resolve(); net_delays=SPEFParasitics.from_file(sp).to_net_delays(early_scale=float(item.get("spef_early_scale",0.5)),late_scale=float(item.get("spef_late_scale",1.0)))
         views.append(TimingView(item["name"],lib,item.get("mode","both"),float(item.get("wire_delay_scale",1.0)),net_delays,dict(item.get("metadata",{}))))
-    r=analyze_mmmc(nl,views,period,input_delays=ins,output_delays=outs,wire_delay=float(cfg.get("wire_delay",0.0)),wire_delay_min=float(cfg.get("wire_delay_min",cfg.get("wire_delay",0.0))),clock_port=clock,clock_uncertainty=unc,input_slews={k:float(v) for k,v in cfg.get("input_slews",{}).items()},output_loads={k:float(v) for k,v in cfg.get("output_loads",{}).items()},clock_slew=float(cfg.get("clock_slew",0.0)),use_tables=bool(cfg.get("use_tables",True)),max_paths=int(cfg.get("max_paths",10)),constraints=constraints,crpr=bool(cfg.get("crpr",False)),aocv=((base/Path(cfg["aocv"])).resolve() if cfg.get("aocv") and not Path(cfg["aocv"]).is_absolute() else cfg.get("aocv")))
+    distance_def=cfg.get("aocv_distance_def")
+    distance_map=cfg.get("aocv_distance_map")
+    if distance_def and distance_map:
+        raise ValueError("MMMC config may specify only one of aocv_distance_def or aocv_distance_map")
+    aocv_distances={}
+    if distance_def:
+        dp=Path(distance_def); dp=dp if dp.is_absolute() else (base/dp).resolve(); aocv_distances=derive_def_edge_distances(parse_def(dp))
+    elif distance_map:
+        mp=Path(distance_map); mp=mp if mp.is_absolute() else (base/mp).resolve(); aocv_distances=normalize_distance_map(mp)
+    case_analysis=dict(constraints.case_analysis) if constraints is not None else {}
+    for key,value in cfg.get("case_analysis",{}).items():
+        if int(value) not in {0,1}: raise ValueError(f"MMMC case_analysis value for {key} must be 0 or 1")
+        case_analysis[str(key)]=int(value)
+    r=analyze_mmmc(nl,views,period,input_delays=ins,output_delays=outs,wire_delay=float(cfg.get("wire_delay",0.0)),wire_delay_min=float(cfg.get("wire_delay_min",cfg.get("wire_delay",0.0))),clock_port=clock,clock_uncertainty=unc,input_slews={k:float(v) for k,v in cfg.get("input_slews",{}).items()},output_loads={k:float(v) for k,v in cfg.get("output_loads",{}).items()},clock_slew=float(cfg.get("clock_slew",0.0)),use_tables=bool(cfg.get("use_tables",True)),max_paths=int(cfg.get("max_paths",10)),constraints=constraints,crpr=bool(cfg.get("crpr",False)),aocv=((base/Path(cfg["aocv"])).resolve() if cfg.get("aocv") and not Path(cfg["aocv"]).is_absolute() else cfg.get("aocv")),aocv_distances=aocv_distances,case_analysis=case_analysis)
     report=r.to_dict()
     if args.report:
         out=Path(args.report); out.parent.mkdir(parents=True,exist_ok=True); out.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
@@ -258,7 +377,7 @@ def cmd_liberty_import(args):
 
 def cmd_liberty_power(args):
     lib=_load_timing_library(args.file)
-    result=lib.characterize_power(args.cell,input_slew=args.input_slew,output_load=args.output_load)
+    result=lib.characterize_power(args.cell,input_slew=args.input_slew,output_load=args.output_load,pin_values=_parse_case_items(args.pin_value))
     result["library"]=str(Path(args.file).resolve())
     _print_json(result); return 0
 
@@ -339,6 +458,38 @@ def cmd_mbist_plan(args):
         report["verilog_outputs"]=[str(write_mbist_controller_skeleton(mem,out/f"openeda_mbist_{mem.name}.sv")) for mem in memories]
     _maybe_write_report(report,args.report)
     _print_json(report); return 0
+
+def cmd_lbist_plan(args):
+    def taps(text):
+        if not text: return None
+        return [int(x.strip()) for x in text.split(",") if x.strip()]
+    result=plan_lbist(
+        args.chains, patterns=args.patterns, scan_length=args.scan_length, capture_cycles=args.capture_cycles,
+        prpg_width=args.prpg_width, misr_width=args.misr_width,
+        prpg_taps=taps(args.prpg_taps), misr_taps=taps(args.misr_taps),
+        prpg_seed=args.prpg_seed, misr_seed=args.misr_seed,
+    )
+    report=result.to_dict()
+    if args.verilog_output:
+        report["verilog_output"]=str(write_lbist_wrapper_sv(result,args.verilog_output,module_name=args.module_name))
+    _maybe_write_report(report,args.report); _print_json(report); return 0
+
+def cmd_aocv_distance_map(args):
+    db=parse_def(args.def_file); result=derive_def_edge_distance_report(db)
+    _maybe_write_report(result,args.output); _print_json(result); return 0
+
+def cmd_cdc_protocol(args):
+    nl=Netlist.from_json(args.netlist); lib=_load_timing_library(args.lib); constraints=parse_sdc(args.sdc)
+    base=analyze_cdc(nl,lib,constraints,include_async_inputs=not args.no_async_inputs)
+    intents=load_cdc_protocol_intents(args.intent); result=analyze_cdc_protocols(base,intents,strict_coverage=args.require_complete_coverage)
+    _maybe_write_report(result,args.report); _print_json(result)
+    return 0 if (result["ready"] or not args.fail_on_error) else 1
+
+def cmd_cdc_temporal(args):
+    intents=load_cdc_protocol_intents(args.intent)
+    result=analyze_cdc_temporal(args.vcd,intents)
+    _maybe_write_report(result,args.report); _print_json(result)
+    return 1 if args.fail_on_error and not result["ready"] else 0
 
 def cmd_qor_dashboard(args):
     out=write_qor_dashboard(args.history,args.output,title=args.title); _print_json({"output":str(out),"history":str(Path(args.history).resolve())}); return 0
@@ -533,6 +684,25 @@ def cmd_cdc_check(args):
     _maybe_write_report(report,args.report); _print_json(report)
     return 0 if (report["ready"] or not args.fail_on_unsafe) else 1
 
+def cmd_rdc_check(args):
+    nl=Netlist.from_json(args.netlist); lib=_load_timing_library(args.lib); constraints=parse_sdc(args.sdc)
+    intents=load_reset_intents(args.intent)
+    report=analyze_rdc_intent(nl,lib,constraints,intents).to_dict()
+    _maybe_write_report(report,args.report); _print_json(report)
+    return 0 if (report["ready"] or not args.fail_on_unsafe) else 1
+
+def cmd_rdc_temporal(args):
+    intents=load_temporal_reset_intents(args.intent)
+    report=analyze_rdc_temporal(args.vcd,intents)
+    _maybe_write_report(report,args.report); _print_json(report)
+    return 1 if args.fail_on_error and not report["ready"] else 0
+
+def cmd_memory_repair(args):
+    specs=load_memory_repair_specs(args.spec)
+    report=plan_memory_repairs(specs).to_dict()
+    _maybe_write_report(report,args.output); _print_json(report)
+    return 0 if (report["repairable"] or not args.fail_on_unrepairable) else 1
+
 def cmd_eco_iterate(args):
     reports=load_reports([args.baseline,*args.candidates])
     result=optimize_eco_candidates(reports[0],reports[1:],setup_target=args.setup_target,hold_target=args.hold_target,max_iterations=args.max_iterations,min_improvement=args.min_improvement,power_weight=args.power_weight,congestion_weight=args.congestion_weight,drc_weight=args.drc_weight)
@@ -590,6 +760,16 @@ def cmd_physical_analyze(args):
 def cmd_flow_graph(args):
     report=json.loads(Path(args.report).read_text(encoding="utf-8")); out=write_flow_graph(report,args.output,title=args.title); _print_json({"output":str(out)}); return 0
 
+def cmd_clock_tree_check(args):
+    result=analyze_clock_tree(load_clock_tree_spec(args.spec),max_skew_ns=args.max_skew,max_fanout=args.max_fanout,max_latency_ns=args.max_latency)
+    _maybe_write_report(result,args.output); _print_json(result)
+    return 1 if args.fail_on_violation and not result["passed"] else 0
+
+def cmd_ir_network(args):
+    result=analyze_ir_network(load_ir_network_spec(args.spec),max_drop_percent=args.max_drop_percent)
+    _maybe_write_report(result,args.output); _print_json(result)
+    return 1 if args.fail_on_violation and not result["passed"] else 0
+
 def cmd_pdn_screen(args):
     result=analyze_power_grid(load_power_grid_spec(args.spec)); _maybe_write_report(result,args.output); _print_json(result)
     failed=(args.max_drop_percent is not None and result["estimated_drop_percent"] > args.max_drop_percent) or (args.require_connectivity and not result["connectivity_ok"])
@@ -621,6 +801,56 @@ def cmd_eco_plan(args):
         out=Path(args.tcl); out.parent.mkdir(parents=True,exist_ok=True); out.write_text(build_openroad_eco_script(plan,write_prefix=args.write_prefix),encoding="utf-8"); result["tcl"]=str(out)
     _maybe_write_report(result,args.output); _print_json(result); return 0
 
+def cmd_case_propagate(args):
+    nl=Netlist.from_json(args.netlist); lib=_load_timing_library(args.lib)
+    case_values=_parse_case_items(args.case_analysis)
+    result=resolve_case_analysis(nl,lib,case_values)
+    _maybe_write_report(result,args.output); _print_json(result); return 0
+
+def cmd_formal_intent_pack(args):
+    cdc=load_cdc_protocol_intents(args.cdc_intent) if args.cdc_intent else []
+    resets=load_temporal_reset_intents(args.rdc_intent) if args.rdc_intent else []
+    if not cdc and not resets:
+        raise ValueError("formal-intent-pack requires --cdc-intent and/or --rdc-intent")
+    clocks={}
+    if args.domain_clocks:
+        raw=json.loads(Path(args.domain_clocks).read_text(encoding="utf-8"))
+        clocks=raw.get("domain_clocks",raw) if isinstance(raw,dict) else {}
+        if not isinstance(clocks,dict):
+            raise ValueError("domain clock map must be a JSON object or {'domain_clocks': {...}}")
+    result=generate_formal_intent_pack(args.output_dir,cdc_intents=cdc,reset_intents=resets,domain_clocks=clocks,bind_top=args.bind_top)
+    _print_json(result)
+    return 1 if args.fail_on_unresolved and result["summary"]["unresolved"] else 0
+
+def cmd_power_intent_check(args):
+    nl=Netlist.from_json(args.netlist)
+    intent=load_power_intent(args.intent)
+    report=analyze_power_intent(nl,intent,voltage_tolerance=args.voltage_tolerance,max_interface_depth=args.max_interface_depth)
+    _maybe_write_report(report,args.output); _print_json(report)
+    return 1 if args.fail_on_error and not report["ready"] else 0
+
+def cmd_upf_info(args):
+    report=parse_upf_subset(args.file).to_dict()
+    _maybe_write_report(report,args.output); _print_json(report)
+    return 1 if args.fail_on_unsupported and report["summary"]["unsupported_commands"] else 0
+
+
+def cmd_closure_build(args):
+    ledger=build_closure_from_files(args.reports,waiver_path=args.waivers,as_of=args.as_of)
+    _maybe_write_report(ledger,args.output)
+    if args.html:
+        write_closure_html(ledger,args.html,title=args.title)
+        ledger["html_path"]=str(Path(args.html))
+    _print_json(ledger)
+    return 1 if args.fail_on_open_error and not ledger["ready"] else 0
+
+def cmd_closure_diff(args):
+    baseline=json.loads(Path(args.baseline).read_text(encoding="utf-8"))
+    current=json.loads(Path(args.current).read_text(encoding="utf-8"))
+    result=diff_closure_ledgers(baseline,current)
+    _maybe_write_report(result,args.output); _print_json(result)
+    return 1 if args.fail_on_new_error and any((not x.get("waived")) and x.get("severity") in {"ERROR","FATAL"} for x in result["new"]) else 0
+
 def cmd_formal(args):
     cfg=FormalConfig(sources=args.sources,top=args.top,out_dir=args.out_dir,sequence_depth=args.depth,timeout_seconds=args.timeout,induction=args.induction,induction_maxsteps=args.maxsteps,set_assumes=not args.no_assumes)
     result=run_formal(cfg,dry_run=args.dry_run); _print_json(result); return 0 if result.get("success",False) else 1
@@ -641,13 +871,14 @@ def build_parser():
     p=sub.add_parser("stats"); p.add_argument("file"); p.set_defaults(func=cmd_stats)
     p=sub.add_parser("lint"); p.add_argument("file"); p.set_defaults(func=cmd_lint)
     p=sub.add_parser("netlist"); p.add_argument("file"); p.add_argument("--show-order",action="store_true"); p.add_argument("--graph-json"); p.add_argument("--dot"); p.set_defaults(func=cmd_netlist)
+    p=sub.add_parser("netlist-diff",help="structurally compare two logical netlist views for ECO/debug provenance"); p.add_argument("baseline"); p.add_argument("current"); p.add_argument("--baseline-top"); p.add_argument("--current-top"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_netlist_diff)
     p=sub.add_parser("yosys-import"); p.add_argument("file"); p.add_argument("-o","--output",required=True); p.add_argument("--top"); p.set_defaults(func=cmd_yosys_import)
     p=sub.add_parser("liberty-import"); p.add_argument("file"); p.add_argument("-o","--output"); p.add_argument("--show-cells",action="store_true"); p.set_defaults(func=cmd_liberty_import)
-    p=sub.add_parser("liberty-power",help="lookup Liberty internal/leakage power characterization for one cell"); p.add_argument("file"); p.add_argument("--cell",required=True); p.add_argument("--input-slew",type=float,default=0.0); p.add_argument("--output-load",type=float,default=0.0); p.set_defaults(func=cmd_liberty_power)
+    p=sub.add_parser("liberty-power",help="lookup Liberty internal/leakage power characterization for one cell"); p.add_argument("file"); p.add_argument("--cell",required=True); p.add_argument("--input-slew",type=float,default=0.0); p.add_argument("--output-load",type=float,default=0.0); p.add_argument("--pin-value",action="append",help="PIN=0/1; evaluate conditional internal-power arcs"); p.set_defaults(func=cmd_liberty_power)
     p=sub.add_parser("sdc-check",help="parse advanced SDC and optionally validate objects against a netlist"); p.add_argument("file"); p.add_argument("--netlist"); p.set_defaults(func=cmd_sdc_check)
     p=sub.add_parser("scenarios",help="deterministic mode x corner scenario execution"); ss=p.add_subparsers(dest="scenarios_command",required=True)
     q=ss.add_parser("list",help="expand scenario IDs without running timing"); q.add_argument("config"); q.set_defaults(func=cmd_scenarios_list)
-    q=ss.add_parser("run",help="run built-in STA for every configured scenario"); q.add_argument("config"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_scenarios_run)
+    q=ss.add_parser("run",help="run built-in STA for configured scenarios with deterministic optional parallelism"); q.add_argument("config"); q.add_argument("--jobs",type=int); q.add_argument("--mode",action="append",help="run only this mode; repeatable"); q.add_argument("--corner",action="append",help="run only this corner; repeatable"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_scenarios_run)
     p=sub.add_parser("constraint-coverage",help="report structural SDC coverage of sequential endpoints, clocks and I/O delays"); p.add_argument("--netlist",required=True); p.add_argument("--lib",required=True); p.add_argument("--sdc",required=True); p.add_argument("--top"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_constraint_coverage)
     p=sub.add_parser("exceptions-report",help="audit false-path/multicycle selector effectiveness for dead, broad and duplicate exceptions"); p.add_argument("--netlist",required=True); p.add_argument("--lib",required=True); p.add_argument("--sdc",required=True); p.add_argument("--top"); p.add_argument("--broad-fraction",type=float,default=0.25); p.add_argument("-o","--output"); p.set_defaults(func=cmd_exceptions_report)
     p=sub.add_parser("design-check",help="cross-check logical, timing, physical, parasitic and SDC design views"); p.add_argument("--netlist",required=True); p.add_argument("--lib"); p.add_argument("--lef"); p.add_argument("--def",dest="def_file"); p.add_argument("--spef"); p.add_argument("--sdc"); p.add_argument("--top"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_design_check)
@@ -659,13 +890,17 @@ def build_parser():
     p=sub.add_parser("jtag-plan",help="build IEEE 1149.1 boundary-scan architecture plan from netlist ports"); p.add_argument("netlist"); p.add_argument("--ir-length",type=int,default=4); p.add_argument("--exclude-port",action="append",default=[]); p.add_argument("--verilog-output"); p.add_argument("--module-name",default="openeda_jtag_tap"); p.add_argument("-o","--report"); p.set_defaults(func=cmd_jtag_plan)
     p=sub.add_parser("tap-walk",help="simulate IEEE 1149.1 TAP state transitions for a TMS bit sequence"); p.add_argument("tms"); p.add_argument("--start",default="Test-Logic-Reset"); p.set_defaults(func=cmd_tap_walk)
     p=sub.add_parser("mbist-plan",help="generate March C- MBIST schedule from memory geometry JSON"); p.add_argument("memories"); p.add_argument("--verilog-dir",help="emit one controller skeleton per memory"); p.add_argument("-o","--report"); p.set_defaults(func=cmd_mbist_plan)
+    p=sub.add_parser("lbist-plan",help="plan deterministic PRPG/MISR logic BIST and optionally emit a synthesizable wrapper"); p.add_argument("--chains",type=int,required=True); p.add_argument("--patterns",type=int,default=1024); p.add_argument("--scan-length",type=int,default=1,help="shift cycles per LBIST pattern"); p.add_argument("--capture-cycles",type=int,default=1,help="capture cycles per LBIST pattern"); p.add_argument("--prpg-width",type=int,default=16); p.add_argument("--misr-width",type=int,default=16); p.add_argument("--prpg-taps",help="comma-separated one-based polynomial exponents"); p.add_argument("--misr-taps",help="comma-separated one-based polynomial exponents"); p.add_argument("--prpg-seed",type=lambda x:int(x,0),default=1); p.add_argument("--misr-seed",type=lambda x:int(x,0),default=0); p.add_argument("--verilog-output"); p.add_argument("--module-name",default="openeda_lbist"); p.add_argument("-o","--report"); p.set_defaults(func=cmd_lbist_plan)
     p=sub.add_parser("saif-info",help="parse SAIF switching activity including hierarchy"); p.add_argument("file"); p.add_argument("--frequency",type=float); p.set_defaults(func=cmd_saif)
     p=sub.add_parser("hier-power",help="estimate hierarchical power from SAIF and an explicit per-scope capacitance map"); p.add_argument("--saif",required=True); p.add_argument("--cap-map",required=True); p.add_argument("--static-map"); p.add_argument("--voltage",type=float,required=True); p.add_argument("--frequency",type=float,required=True); p.add_argument("--default-activity",type=float,default=0.1); p.set_defaults(func=cmd_hier_power)
     p=sub.add_parser("cap-map",help="derive hierarchical capacitance/leakage map from netlist + Liberty and optional SPEF"); p.add_argument("netlist"); p.add_argument("--lib",required=True); p.add_argument("--spef"); p.add_argument("--separator",default="/"); p.add_argument("--root-scope"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_cap_map)
     p=sub.add_parser("plugin-info",help="inspect an explicitly selected OpenEDA Python plugin"); p.add_argument("plugin"); p.set_defaults(func=cmd_plugin_info)
     p=sub.add_parser("plugin-run",help="run one explicitly selected plugin stage with content-addressed caching"); p.add_argument("plugin"); p.add_argument("--stage",required=True); p.add_argument("--config"); p.add_argument("--input",action="append"); p.add_argument("--project-dir",default="."); p.add_argument("--build-dir",default="build"); p.add_argument("--no-cache",action="store_true"); p.set_defaults(func=cmd_plugin_run)
-    p=sub.add_parser("sta"); p.add_argument("netlist"); p.add_argument("--lib",required=True); g=p.add_mutually_exclusive_group(required=True); g.add_argument("--clock-period",type=float); g.add_argument("--sdc"); p.add_argument("--wire-delay",type=float,default=0.0); p.add_argument("--wire-delay-min",type=float); p.add_argument("--clock-port"); p.add_argument("--clock-uncertainty",type=float,default=0.0); p.add_argument("--input-delay",action="append"); p.add_argument("--output-delay",action="append"); p.add_argument("--input-slew",action="append",help="NAME=ns"); p.add_argument("--output-load",action="append",help="NAME=Liberty-capacitance-units"); p.add_argument("--clock-slew",type=float,default=0.0); p.add_argument("--spef"); p.add_argument("--spef-early-scale",type=float,default=0.5); p.add_argument("--spef-late-scale",type=float,default=1.0); p.add_argument("--si",action="store_true",help="use analytical SPEF coupling-aware early/late delays"); p.add_argument("--si-early-coupling-factor",type=float,default=0.0); p.add_argument("--si-late-coupling-factor",type=float,default=2.0); p.add_argument("--no-tables",action="store_true"); p.add_argument("--max-paths",type=int,default=10); p.add_argument("--crpr",action="store_true",help="enable common-path pessimism removal for register timing checks"); p.add_argument("--aocv",help="stage-based AOCV JSON profile"); p.add_argument("--report"); p.set_defaults(func=cmd_sta)
+    p=sub.add_parser("sta"); p.add_argument("netlist"); p.add_argument("--lib",required=True); g=p.add_mutually_exclusive_group(required=True); g.add_argument("--clock-period",type=float); g.add_argument("--sdc"); p.add_argument("--wire-delay",type=float,default=0.0); p.add_argument("--wire-delay-min",type=float); p.add_argument("--clock-port"); p.add_argument("--clock-uncertainty",type=float,default=0.0); p.add_argument("--input-delay",action="append"); p.add_argument("--output-delay",action="append"); p.add_argument("--input-slew",action="append",help="NAME=ns"); p.add_argument("--output-load",action="append",help="NAME=Liberty-capacitance-units"); p.add_argument("--clock-slew",type=float,default=0.0); p.add_argument("--case-analysis",action="append",help="TARGET=0/1; constrain a top port or instance/pin for conditional Liberty arcs"); p.add_argument("--spef"); p.add_argument("--spef-early-scale",type=float,default=0.5); p.add_argument("--spef-late-scale",type=float,default=1.0); p.add_argument("--si",action="store_true",help="use analytical SPEF coupling-aware early/late delays"); p.add_argument("--si-early-coupling-factor",type=float,default=0.0); p.add_argument("--si-late-coupling-factor",type=float,default=2.0); p.add_argument("--no-tables",action="store_true"); p.add_argument("--max-paths",type=int,default=10); p.add_argument("--crpr",action="store_true",help="enable common-path pessimism removal for register timing checks"); p.add_argument("--aocv",help="stage/distance-aware AOCV JSON profile"); ag=p.add_mutually_exclusive_group(); ag.add_argument("--aocv-distance-def",help="placed DEF used to derive per-net HPWL distance annotations"); ag.add_argument("--aocv-distance-map",help="precomputed JSON HPWL annotation map from aocv-distance-map"); p.add_argument("--report"); p.set_defaults(func=cmd_sta)
     p=sub.add_parser("spef-info",help="parse SPEF, coupling capacitance, and RC/SI delay estimates"); p.add_argument("file"); p.add_argument("--show-nets",action="store_true"); p.add_argument("--delays",action="store_true"); p.add_argument("--si-delays",action="store_true"); p.add_argument("--early-scale",type=float,default=0.5); p.add_argument("--late-scale",type=float,default=1.0); p.add_argument("--si-early-coupling-factor",type=float,default=0.0); p.add_argument("--si-late-coupling-factor",type=float,default=2.0); p.add_argument("--noise-voltage",type=float,help="run analytical capacitive noise screening at this VDD"); p.add_argument("--noise-threshold-fraction",type=float,default=0.3); p.add_argument("--noise-extra-load",type=float,default=0.0,help="extra victim load in farads"); p.set_defaults(func=cmd_spef)
+    p=sub.add_parser("spef-coupling-rank",help="rank directional SPEF aggressor/victim coupling risk for early SI triage"); p.add_argument("file"); p.add_argument("--activity",help="JSON net activity map with values from 0 to 1"); p.add_argument("--top",type=int); p.add_argument("--minimum-coupling",type=float,default=0.0,help="minimum coupling capacitance in farads"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_spef_coupling_rank)
+
+    p=sub.add_parser("distributed-si",help="distributed victim RC transient crosstalk screening from SPEF (not signoff SI)"); p.add_argument("file"); p.add_argument("--net",required=True); p.add_argument("--driver-node",required=True); p.add_argument("--receiver-node",required=True); p.add_argument("--driver-resistance",type=float,default=50.0,help="victim driver resistance in ohms"); p.add_argument("--victim-dc",type=float,default=0.0); p.add_argument("--aggressor-step",type=float,default=1.0); p.add_argument("--aggressor-rise",type=float,default=0.05,help="aggressor rise time in ns"); p.add_argument("--duration",type=float,default=1.0,help="simulation duration in ns"); p.add_argument("--timestep",type=float,default=0.005,help="time step in ns"); p.add_argument("--receiver-threshold",type=float); p.add_argument("-o","--output"); p.set_defaults(func=cmd_distributed_si)
     p=sub.add_parser("mmmc",help="run multi-mode multi-corner internal STA from JSON config"); p.add_argument("config"); p.add_argument("-o","--report"); p.set_defaults(func=cmd_mmmc)
     p=sub.add_parser("synth",help="technology-aware Yosys synthesis"); p.add_argument("sources",nargs="+"); p.add_argument("--top",required=True); p.add_argument("--liberty"); p.add_argument("--out-dir",default="build/synth"); p.add_argument("--flatten",action="store_true"); p.add_argument("--delay-target-ps",type=int); p.add_argument("--dry-run",action="store_true"); p.set_defaults(func=cmd_synth)
     p=sub.add_parser("pnr",help="OpenROAD floorplan/place/CTS/route/RCX/signoff-prep flow"); p.add_argument("--netlist",required=True); p.add_argument("--top",required=True); p.add_argument("--sdc",required=True); p.add_argument("--pdk",required=True); p.add_argument("--out-dir",default="build/pnr"); p.add_argument("--utilization",type=float,default=60.0); p.add_argument("--density",type=float,default=0.65); p.add_argument("--metal-fill-rules"); p.add_argument("--antenna-repair",action="store_true"); p.add_argument("--antenna-diode-cell"); p.add_argument("--antenna-iterations",type=int,default=2); p.add_argument("--antenna-ratio-margin",type=int,default=10); p.add_argument("--ir-drop",action="store_true"); p.add_argument("--ir-drop-net"); p.add_argument("--ir-drop-voltage",type=float); p.add_argument("--ir-drop-corner"); p.add_argument("--ir-drop-source-type",choices=["FULL","BUMPS","STRAPS"],default="FULL"); p.add_argument("--ir-drop-vsrc"); p.add_argument("--ir-drop-em",action="store_true"); p.add_argument("--power-report",action="store_true",help="emit OpenSTA Liberty-based power report"); p.add_argument("--power-vcd",help="VCD activity file for signoff power"); p.add_argument("--power-saif",help="SAIF activity file for signoff power"); p.add_argument("--power-input-activity",type=float,help="fallback input toggle activity when no VCD is supplied"); p.add_argument("--power-input-duty",type=float,help="fallback input duty cycle"); p.add_argument("--macro-place",action="store_true"); p.add_argument("--macro-target-util",type=float,default=0.25); p.add_argument("--macro-halo",type=float,nargs="+"); p.add_argument("--block-macro-channels",action="store_true"); p.add_argument("--openroad-dft",action="store_true",help="use OpenROAD scan replacement and post-placement scan-chain architecture"); p.add_argument("--dft-max-length",type=int); p.add_argument("--dft-max-chains",type=int); p.add_argument("--dft-clock-mixing",choices=["no_mix","clock_mix"],default="no_mix"); p.add_argument("--dft-scan-enable-pattern"); p.add_argument("--dft-scan-in-pattern"); p.add_argument("--dft-scan-out-pattern"); p.add_argument("--ssta-mode",choices=["scalar","normal","skew_normal"],default="scalar",help="OpenSTA LVF/SSTA mode"); p.add_argument("--ssta-quantile",type=float,default=3.0,help="SSTA target quantile in sigma"); p.add_argument("--dry-run",action="store_true"); p.set_defaults(func=cmd_pnr)
@@ -693,7 +928,14 @@ def build_parser():
     p=sub.add_parser("qor-dashboard",help="generate a standalone HTML dashboard from QoR history JSONL"); p.add_argument("history"); p.add_argument("-o","--output",required=True); p.add_argument("--title",default="OpenEDA QoR Dashboard"); p.set_defaults(func=cmd_qor_dashboard)
     p=sub.add_parser("html-report"); p.add_argument("report"); p.add_argument("-o","--output",required=True); p.set_defaults(func=cmd_html)
     p=sub.add_parser("cdc-check",help="structural CDC/RDC screening with optional waivers and reconvergence checks"); p.add_argument("netlist"); p.add_argument("--lib",required=True); p.add_argument("--sdc",required=True); p.add_argument("--waivers"); p.add_argument("--no-reconvergence",action="store_true"); p.add_argument("--no-async-inputs",action="store_true"); p.add_argument("--fail-on-unsafe",action="store_true"); p.add_argument("-o","--report"); p.set_defaults(func=cmd_cdc_check)
+    p=sub.add_parser("cdc-protocol",help="audit CDC crossings against coherent-bus, Gray, handshake, or bundled-data protocol intent"); p.add_argument("netlist"); p.add_argument("--lib",required=True); p.add_argument("--sdc",required=True); p.add_argument("--intent",required=True); p.add_argument("--no-async-inputs",action="store_true"); p.add_argument("--require-complete-coverage",action="store_true",help="require every crossing to match exactly one protocol intent"); p.add_argument("--fail-on-error",action="store_true"); p.add_argument("-o","--report"); p.set_defaults(func=cmd_cdc_protocol)
+    p=sub.add_parser("cdc-temporal",help="dynamically audit Gray, handshake, and bundled-data temporal CDC properties from a VCD trace"); p.add_argument("vcd"); p.add_argument("--intent",required=True); p.add_argument("--fail-on-error",action="store_true"); p.add_argument("-o","--report"); p.set_defaults(func=cmd_cdc_temporal)
+    p=sub.add_parser("rdc-check",help="reset-intent analysis with structural synchronized-deassertion evidence"); p.add_argument("netlist"); p.add_argument("--lib",required=True); p.add_argument("--sdc",required=True); p.add_argument("--intent",required=True); p.add_argument("--fail-on-unsafe",action="store_true"); p.add_argument("-o","--report"); p.set_defaults(func=cmd_rdc_check)
+    p=sub.add_parser("rdc-temporal",help="dynamically audit reset pulse width, synchronized deassertion and reset sequencing from VCD"); p.add_argument("vcd"); p.add_argument("--intent",required=True); p.add_argument("--fail-on-error",action="store_true"); p.add_argument("-o","--report"); p.set_defaults(func=cmd_rdc_temporal)
+    p=sub.add_parser("memory-repair",help="exact spare-row/spare-column BIRA/BISR planning from SRAM failure maps"); p.add_argument("spec"); p.add_argument("--fail-on-unrepairable",action="store_true"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_memory_repair)
     p=sub.add_parser("eco-plan",help="plan incremental OpenROAD timing/routability ECO actions from a flow/QoR report"); p.add_argument("report_file"); p.add_argument("--setup-target",type=float,default=0.0); p.add_argument("--hold-target",type=float,default=0.0); p.add_argument("--max-utilization",type=float,default=0.85); p.add_argument("--recover-power",type=float,default=0.0); p.add_argument("--tcl"); p.add_argument("--write-prefix"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_eco_plan)
+    p=sub.add_parser("case-propagate",help="resolve SDC-style case values through combinational Liberty output functions"); p.add_argument("--netlist",required=True); p.add_argument("--lib",required=True); p.add_argument("--case",dest="case_analysis",action="append",default=[],help="TARGET=0/1; repeatable"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_case_propagate)
+    p=sub.add_parser("formal-intent-pack",help="generate backend-neutral SVA checker modules from CDC/RDC temporal intent without claiming proof"); p.add_argument("--cdc-intent"); p.add_argument("--rdc-intent"); p.add_argument("--domain-clocks",help="JSON map from CDC domain names to HDL clock expressions"); p.add_argument("--bind-top",help="optional DUT top used to emit bind templates"); p.add_argument("-o","--output-dir",required=True); p.add_argument("--fail-on-unresolved",action="store_true"); p.set_defaults(func=cmd_formal_intent_pack)
     p=sub.add_parser("formal",help="prove SystemVerilog assertions with the Yosys SAT engine"); p.add_argument("sources",nargs="+"); p.add_argument("--top",required=True); p.add_argument("--out-dir",default="build/formal"); p.add_argument("--depth",type=int,default=20); p.add_argument("--timeout",type=int,default=0); p.add_argument("--induction",action="store_true"); p.add_argument("--maxsteps",type=int); p.add_argument("--no-assumes",action="store_true"); p.add_argument("--dry-run",action="store_true"); p.set_defaults(func=cmd_formal)
     p=sub.add_parser("eco-run",help="run an incremental OpenROAD ECO session from an existing ODB and QoR report"); p.add_argument("report_file"); p.add_argument("--database",required=True); p.add_argument("--liberty",action="append",required=True); p.add_argument("--sdc",required=True); p.add_argument("--out-dir",default="build/eco"); p.add_argument("--setup-target",type=float,default=0.0); p.add_argument("--hold-target",type=float,default=0.0); p.add_argument("--max-utilization",type=float,default=0.85); p.add_argument("--recover-power",type=float,default=0.0); p.add_argument("--no-propagated-clocks",action="store_true"); p.add_argument("--dry-run",action="store_true"); p.set_defaults(func=cmd_eco_run)
     p=sub.add_parser("eco-iterate",help="evaluate measured ECO candidates with accept/rollback decisions"); p.add_argument("baseline"); p.add_argument("candidates",nargs="+"); p.add_argument("--setup-target",type=float,default=0.0); p.add_argument("--hold-target",type=float,default=0.0); p.add_argument("--max-iterations",type=int,default=10); p.add_argument("--min-improvement",type=float,default=1e-9); p.add_argument("--power-weight",type=float,default=0.0); p.add_argument("--congestion-weight",type=float,default=1.0); p.add_argument("--drc-weight",type=float,default=100.0); p.add_argument("-o","--output"); p.set_defaults(func=cmd_eco_iterate)
@@ -701,11 +943,27 @@ def build_parser():
     p=sub.add_parser("dse-rank",help="rank measured DSE results by timing feasibility and normalized PPA/congestion score"); p.add_argument("results"); p.add_argument("--timing-target",type=float,default=0.0); p.add_argument("--area-weight",type=float,default=1.0); p.add_argument("--power-weight",type=float,default=1.0); p.add_argument("--wirelength-weight",type=float,default=0.5); p.add_argument("--congestion-weight",type=float,default=1.0); p.add_argument("-o","--output"); p.set_defaults(func=cmd_dse_rank)
     p=sub.add_parser("dse-pareto",help="compute a multi-objective Pareto front from measured DSE results"); p.add_argument("results"); p.add_argument("--config",help="JSON containing objectives and hard constraints"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_dse_pareto)
     p=sub.add_parser("timing-dashboard",help="generate an interactive standalone HTML timing-path explorer"); p.add_argument("report_file"); p.add_argument("-o","--output",required=True); p.add_argument("--title",default="OpenEDA Timing Explorer"); p.set_defaults(func=cmd_timing_dashboard)
+
+    p=sub.add_parser("timing-path-svg",help="render one top timing path as standalone SVG"); p.add_argument("report_file"); p.add_argument("-o","--output",required=True); p.add_argument("--path-index",type=int,default=0); p.add_argument("--title",default="OpenEDA Timing Path"); p.set_defaults(func=cmd_timing_path_svg)
+    p=sub.add_parser("timing-waveform",help="render an explanatory setup/hold timing waveform from a timing report"); p.add_argument("report_file"); p.add_argument("-o","--output",required=True,help="SVG output"); p.add_argument("--json-output",help="optional machine-readable waveform JSON"); p.add_argument("--path-index",type=int,default=0); p.add_argument("--clock-period",type=float); p.add_argument("--launch-edge",type=float,default=0.0); p.add_argument("--capture-edge",type=float); p.add_argument("--setup",type=float,default=0.0); p.add_argument("--hold",type=float,default=0.0); p.add_argument("--uncertainty",type=float,default=0.0); p.add_argument("--title",default="OpenEDA Timing Waveform"); p.set_defaults(func=cmd_timing_waveform)
+    p=sub.add_parser("env-profile",help="capture or compare reproducible environment/tool profiles"); es=p.add_subparsers(dest="env_profile_command",required=True)
+    q=es.add_parser("capture",help="capture Python/platform/OpenEDA/tool versions"); q.add_argument("-o","--output",required=True); q.add_argument("--no-tool-versions",action="store_true"); q.set_defaults(func=cmd_env_profile_capture)
+    q=es.add_parser("compare",help="compare two environment profiles"); q.add_argument("baseline"); q.add_argument("current"); q.add_argument("--fail-on-change",action="store_true"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_env_profile_compare)
+    p=sub.add_parser("repro-bundle",help="generate a reproducibility handoff bundle and Containerfile skeleton from an environment profile"); p.add_argument("profile"); p.add_argument("-o","--output-dir",required=True); p.add_argument("--wheel",help="optional OpenEDA wheel to copy into the bundle"); p.add_argument("--base-image",help="override generated Python base image"); p.set_defaults(func=cmd_repro_bundle)
     p=sub.add_parser("units-convert",help="safely convert EDA engineering units"); p.add_argument("value",type=float); p.add_argument("from_unit",choices=available_units()); p.add_argument("to_unit",choices=available_units()); p.set_defaults(func=cmd_units_convert)
     p=sub.add_parser("lef-info",help="parse useful LEF technology/macro metadata"); p.add_argument("file"); p.add_argument("--full",action="store_true"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_lef_info)
     p=sub.add_parser("def-info",help="parse useful DEF floorplan/placement/connectivity metadata"); p.add_argument("file"); p.add_argument("--full",action="store_true"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_def_info)
+    p=sub.add_parser("aocv-distance-map",help="derive per-net HPWL distance annotations from placed DEF for distance-aware AOCV"); p.add_argument("def_file"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_aocv_distance_map)
     p=sub.add_parser("physical-analyze",help="analytical DEF/LEF floorplan, placement and congestion screening"); p.add_argument("--def",dest="def_file",required=True); p.add_argument("--lef"); p.add_argument("--grid-x",type=int,default=10); p.add_argument("--grid-y",type=int,default=10); p.add_argument("-o","--output"); p.set_defaults(func=cmd_physical_analyze)
     p=sub.add_parser("flow-graph",help="generate a standalone HTML/SVG flow DAG from a machine report"); p.add_argument("report"); p.add_argument("-o","--output",required=True); p.add_argument("--title",default="OpenEDA Flow Graph"); p.set_defaults(func=cmd_flow_graph)
+    p=sub.add_parser("clock-tree-check",help="analyze explicit clock-tree latency, skew, depth and fanout (not CTS signoff)"); p.add_argument("spec"); p.add_argument("--max-skew",type=float,help="maximum allowed sink skew in ns"); p.add_argument("--max-fanout",type=int); p.add_argument("--max-latency",type=float,help="maximum allowed sink latency in ns"); p.add_argument("--fail-on-violation",action="store_true"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_clock_tree_check)
+    p=sub.add_parser("ir-network",help="solve an analytical linear resistive DC power-grid network (not signoff IR/EM)"); p.add_argument("spec"); p.add_argument("--max-drop-percent",type=float); p.add_argument("--fail-on-violation",action="store_true"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_ir_network)
+    p=sub.add_parser("power-intent-check",help="audit multi-voltage domain crossings, level shifters, isolation and retention from explicit power intent")
+    p.add_argument("--netlist",required=True); p.add_argument("--intent",required=True,help="OpenEDA power-intent JSON")
+    p.add_argument("--voltage-tolerance",type=float,default=1e-6); p.add_argument("--max-interface-depth",type=int,default=8)
+    p.add_argument("--fail-on-error",action="store_true"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_power_intent_check)
+    p=sub.add_parser("upf-info",help="inventory an explicit supported subset of IEEE 1801/UPF without claiming full semantic elaboration")
+    p.add_argument("file"); p.add_argument("--fail-on-unsupported",action="store_true"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_upf_info)
     p=sub.add_parser("pdn-screen",help="analytical early power-grid/IR-drop screening (not signoff)"); p.add_argument("spec"); p.add_argument("--max-drop-percent",type=float); p.add_argument("--require-connectivity",action="store_true"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_pdn_screen)
     p=sub.add_parser("em-screen",help="analytical current-density/EM screening (not signoff)"); p.add_argument("file"); p.add_argument("--fail-on-violation",action="store_true"); p.add_argument("-o","--output"); p.set_defaults(func=cmd_em_screen)
     p=sub.add_parser("runs",help="SQLite QoR run database"); rs=p.add_subparsers(dest="runs_command",required=True)
@@ -713,6 +971,12 @@ def build_parser():
     q=rs.add_parser("list",help="list recorded runs"); q.add_argument("database"); q.add_argument("--limit",type=int,default=50); q.set_defaults(func=cmd_runs_list)
     q=rs.add_parser("show",help="show one recorded run"); q.add_argument("database"); q.add_argument("id",type=int); q.set_defaults(func=cmd_runs_show)
     q=rs.add_parser("compare",help="compare two recorded runs and optionally apply regression thresholds"); q.add_argument("database"); q.add_argument("baseline",type=int); q.add_argument("current",type=int); q.add_argument("--thresholds"); q.set_defaults(func=cmd_runs_compare)
+    p=sub.add_parser("manifest",help="verify and compare reproducible OpenEDA run manifests"); ms=p.add_subparsers(dest="manifest_command",required=True)
+    q=ms.add_parser("verify",help="re-hash recorded config, inputs and artifacts and report tampering/missing files"); q.add_argument("manifest"); q.add_argument("--no-inputs",action="store_true"); q.add_argument("--no-artifacts",action="store_true"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_manifest_verify)
+    q=ms.add_parser("diff",help="compare environment, tool, input and artifact provenance between two manifests"); q.add_argument("baseline"); q.add_argument("current"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_manifest_diff)
+    p=sub.add_parser("closure",help="build and compare a unified cross-analysis closure ledger"); cs=p.add_subparsers(dest="closure_command",required=True)
+    q=cs.add_parser("build",help="normalize OpenEDA reports into stable issues with auditable project-wide waivers"); q.add_argument("reports",nargs="+"); q.add_argument("--waivers",help="JSON closure waiver database"); q.add_argument("--as-of",help="ISO date used for waiver expiry checks"); q.add_argument("--html",help="optional standalone HTML closure dashboard"); q.add_argument("--title",default="OpenEDA Closure Ledger"); q.add_argument("--fail-on-open-error",action="store_true"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_closure_build)
+    q=cs.add_parser("diff",help="compare two closure ledgers as NEW/RESOLVED/PERSISTENT issues"); q.add_argument("baseline"); q.add_argument("current"); q.add_argument("--fail-on-new-error",action="store_true"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_closure_diff)
     p=sub.add_parser("flow",help="run complete project JSON flow"); p.add_argument("config"); p.set_defaults(func=cmd_flow)
     return parser
 

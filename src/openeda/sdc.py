@@ -34,6 +34,10 @@ class ClockConstraint:
     divide_by: float = 1.0
     multiply_by: float = 1.0
     waveform: tuple[float, float] | None = None
+    edges: tuple[int, ...] = ()
+    edge_shifts: tuple[float, ...] = ()
+    inverted: bool = False
+    phase_offset: float = 0.0
 
     def __post_init__(self) -> None:
         if self.period <= 0:
@@ -42,6 +46,17 @@ class ClockConstraint:
             raise ValueError(f"clock target must be ports or pins, got {self.target_kind}")
         if self.divide_by <= 0 or self.multiply_by <= 0:
             raise ValueError("generated-clock divide/multiply ratios must be > 0")
+        if self.edges:
+            if len(self.edges) != 3 or any(edge < 1 for edge in self.edges) or tuple(sorted(self.edges)) != self.edges:
+                raise ValueError("generated-clock -edges requires three strictly increasing positive edge numbers")
+            if self.edge_shifts and len(self.edge_shifts) != len(self.edges):
+                raise ValueError("generated-clock -edge_shift must contain one value per generated edge")
+            if self.divide_by != 1.0 or self.multiply_by != 1.0:
+                raise ValueError("generated-clock -edges cannot be combined with divide/multiply ratios")
+            if self.inverted:
+                raise ValueError("generated-clock -invert cannot be combined with explicit -edges")
+        if self.edge_shifts and not self.edges:
+            raise ValueError("generated-clock -edge_shift requires -edges")
         if self.waveform is not None:
             rise, fall = self.waveform
             if rise < 0 or fall <= rise or fall > self.period:
@@ -57,6 +72,10 @@ class ClockConstraint:
             **({"source": self.source, "source_kind": self.source_kind} if self.generated else {}),
             **({"divide_by": self.divide_by} if self.generated and self.divide_by != 1.0 else {}),
             **({"multiply_by": self.multiply_by} if self.generated and self.multiply_by != 1.0 else {}),
+            **({"edges": list(self.edges)} if self.generated and self.edges else {}),
+            **({"edge_shifts": list(self.edge_shifts)} if self.generated and self.edge_shifts else {}),
+            **({"inverted": True} if self.generated and self.inverted else {}),
+            **({"phase_offset": self.phase_offset} if self.generated and self.phase_offset else {}),
             **({"waveform": list(self.waveform)} if self.waveform is not None else {}),
         }
 
@@ -141,6 +160,8 @@ class SDCConstraints:
     path_exceptions: list[PathException] = field(default_factory=list)
     clock_groups: list[ClockGroupConstraint] = field(default_factory=list)
     derates: TimingDerates = field(default_factory=TimingDerates)
+    # Canonical keys use ``port:<name>`` or ``pin:<instance>/<pin>``.
+    case_analysis: dict[str, int] = field(default_factory=dict)
 
     @property
     def advanced(self) -> bool:
@@ -175,6 +196,7 @@ class SDCConstraints:
             "path_exceptions": [x.to_dict() for x in self.path_exceptions],
             "clock_groups": [x.to_dict() for x in self.clock_groups],
             "derates": self.derates.to_dict(),
+            "case_analysis": dict(sorted(self.case_analysis.items())),
             "advanced": self.advanced,
         }
 
@@ -259,6 +281,14 @@ def _set_primary_compat(constraints: SDCConstraints, clock: ClockConstraint) -> 
     constraints.clock_port = clock.target if clock.target_kind == "ports" else None
 
 
+def _source_edge_time(clock: ClockConstraint, edge_number: int) -> float:
+    waveform = clock.waveform or (0.0, clock.period / 2.0)
+    rise, fall = waveform
+    if edge_number % 2:
+        return rise + ((edge_number - 1) // 2) * clock.period
+    return fall + ((edge_number - 2) // 2) * clock.period
+
+
 def _resolve_generated_periods(constraints: SDCConstraints, unresolved: list[tuple[ClockConstraint, str | None, str | None]]) -> None:
     # Resolve iteratively so generated clocks may derive from another generated clock.
     pending = list(unresolved)
@@ -279,7 +309,29 @@ def _resolve_generated_periods(constraints: SDCConstraints, unresolved: list[tup
             if source_clock is None:
                 next_pending.append((clock, source, source_kind))
                 continue
-            clock.period = source_clock.period * clock.divide_by / clock.multiply_by
+
+            if clock.edges:
+                shifts = clock.edge_shifts or (0.0, 0.0, 0.0)
+                selected = tuple(_source_edge_time(source_clock, edge) + shift for edge, shift in zip(clock.edges, shifts))
+                t0, t1, t2 = selected
+                period = t2 - t0
+                high = t1 - t0
+                if period <= 0 or high <= 0 or high >= period:
+                    raise ValueError(f"generated clock {clock.name}: edge/shift transform produces an invalid waveform")
+                clock.period = period
+                clock.phase_offset = t0 - _source_edge_time(source_clock, 1)
+                clock.waveform = (0.0, high)
+            else:
+                clock.period = source_clock.period * clock.divide_by / clock.multiply_by
+                src_waveform = source_clock.waveform or (0.0, source_clock.period / 2.0)
+                src_high_fraction = (src_waveform[1] - src_waveform[0]) / source_clock.period
+                high = clock.period * src_high_fraction
+                if clock.inverted:
+                    clock.phase_offset = high
+                    high = clock.period - high
+                else:
+                    clock.phase_offset = 0.0
+                clock.waveform = (0.0, high)
             progress = True
         if not progress:
             missing = ", ".join(c.name for c, _, _ in next_pending)
@@ -291,9 +343,10 @@ def parse_sdc(path: str | Path) -> SDCConstraints:
     """Parse the OpenEDA SDC subset.
 
     Supported v1.3 commands include multiple ``create_clock`` statements,
-    ``create_generated_clock`` (divide/multiply ratios), input/output delays,
+    ``create_generated_clock`` (divide/multiply, invert, and three-edge/edge-shift transforms), input/output delays,
     clock uncertainty, asynchronous/exclusive clock groups, false paths,
-    setup/hold multicycle paths, and global cell/net early/late timing derates.
+    setup/hold multicycle paths, global cell/net early/late timing derates,
+    and scalar ``set_case_analysis`` assignments on explicit ports/pins.
 
     Collection expressions are intentionally limited to explicit ``get_ports``,
     ``get_pins`` and ``get_clocks`` names; Tcl variables/wildcards are not
@@ -349,10 +402,15 @@ def parse_sdc(path: str | Path) -> SDCConstraints:
                 raise ValueError(f"{p}:{lineno}: create_generated_clock requires one port/pin target")
             divide_match = re.search(rf"(?:^|\s)-divide_by\s+({_NUMBER})(?:\s|$)", line)
             multiply_match = re.search(rf"(?:^|\s)-multiply_by\s+({_NUMBER})(?:\s|$)", line)
+            edges_match = re.search(r"(?:^|\s)-edges\s+\{([^}]*)\}", line)
+            shifts_match = re.search(r"(?:^|\s)-edge_shift\s+\{([^}]*)\}", line)
             divide = float(divide_match.group(1)) if divide_match else 1.0
             multiply = float(multiply_match.group(1)) if multiply_match else 1.0
-            # Temporary period is resolved after all clocks have been parsed.
-            clock = ClockConstraint(name, 1.0, target.names[0], target.kind, True, source_obj.names[0], source_obj.kind, divide, multiply)
+            edges = tuple(int(x) for x in re.findall(r"\d+", edges_match.group(1))) if edges_match else ()
+            shifts = tuple(float(x) for x in re.findall(_NUMBER, shifts_match.group(1))) if shifts_match else ()
+            inverted = bool(re.search(r"(?:^|\s)-invert(?:\s|$)", line))
+            # Temporary period/waveform are resolved after all clocks have been parsed.
+            clock = ClockConstraint(name, 1.0, target.names[0], target.kind, True, source_obj.names[0], source_obj.kind, divide, multiply, None, edges, shifts, inverted)
             constraints.clocks[name] = clock
             unresolved_generated.append((clock, source_obj.names[0], source_obj.kind))
             continue
@@ -385,6 +443,26 @@ def parse_sdc(path: str | Path) -> SDCConstraints:
                 constraints.output_delays[port] = value
                 if clock_name:
                     constraints.output_delay_clocks[port] = clock_name
+            continue
+
+        if line.startswith("set_case_analysis"):
+            value_match = re.match(r"set_case_analysis\s+([01])(?:\s|$)", line)
+            if not value_match:
+                raise ValueError(f"{p}:{lineno}: set_case_analysis requires scalar 0 or 1")
+            value = int(value_match.group(1))
+            objects = _objects(line)
+            if not objects:
+                raise ValueError(f"{p}:{lineno}: set_case_analysis requires get_ports or get_pins")
+            target = objects[-1]
+            if target.kind not in {"ports", "pins"}:
+                raise ValueError(f"{p}:{lineno}: set_case_analysis target must be ports or pins")
+            prefix = "port:" if target.kind == "ports" else "pin:"
+            for name in target.names:
+                key = prefix + name
+                previous = constraints.case_analysis.get(key)
+                if previous is not None and previous != value:
+                    raise ValueError(f"{p}:{lineno}: conflicting set_case_analysis values for {name}")
+                constraints.case_analysis[key] = value
             continue
 
         if line.startswith("set_clock_uncertainty"):
@@ -536,6 +614,20 @@ def validate_sdc(constraints: SDCConstraints, netlist) -> SDCValidationResult:
     for port, clock in constraints.output_delay_clocks.items():
         if clock not in constraints.clocks:
             result.errors.append(f"output delay on {port} references unknown clock {clock}")
+    for key, value in sorted(constraints.case_analysis.items()):
+        if value not in {0, 1}:
+            result.errors.append(f"case analysis {key}: value must be 0 or 1")
+            continue
+        if key.startswith("port:"):
+            name = key[5:]
+            if name not in netlist.ports:
+                result.errors.append(f"case analysis references unknown port {name}")
+        elif key.startswith("pin:"):
+            name = key[4:]
+            if not has_pin(name):
+                result.errors.append(f"case analysis references unknown pin {name}")
+        else:
+            result.errors.append(f"case analysis has invalid canonical object {key}")
     for idx, exc in enumerate(constraints.path_exceptions):
         check_objects(exc.from_objects, f"path exception {idx} -from")
         check_objects(exc.to_objects, f"path exception {idx} -to")

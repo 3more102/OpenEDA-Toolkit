@@ -68,3 +68,17 @@ openeda dse-generate --utilizations 0.45,0.55,0.65 --aspect-ratios 0.8,1.0,1.2 -
 openeda dse-rank measured_results.json --timing-target 0 -o ranking.json
 openeda timing-dashboard run_report.json -o timing.html
 ```
+
+## v2.3 commands
+
+- `openeda aocv-distance-map <placed.def> [-o map.json]`
+- `openeda sta ... --aocv profile.json --aocv-distance-map map.json`
+- `openeda cdc-protocol ... --intent protocols.json [--require-complete-coverage] [--fail-on-error]`
+- `openeda lbist-plan --chains N --patterns N --scan-length N --capture-cycles N [--verilog-output file.sv]`
+
+
+## v2.5 early SI/clock/power-grid analysis
+
+- `openeda spef-coupling-rank SPEF [--activity activity.json] [--top N]` — rank directional aggressor/victim coupling risk; analytical, non-signoff.
+- `openeda clock-tree-check SPEC [--max-skew NS] [--max-fanout N] [--max-latency NS]` — explicit topology sink-latency/skew/fanout screening; not CTS signoff.
+- `openeda ir-network SPEC [--max-drop-percent PCT]` — linear resistive DC nodal solve with static current sinks; not signoff IR/EM.

@@ -1,0 +1,37 @@
+library(openeda_v24) {
+  time_unit : "1ns";
+  cell(MUX2) {
+    pin(A) { direction : input; }
+    pin(B) { direction : input; }
+    pin(S) { direction : input; }
+    pin(Y) {
+      direction : output;
+      timing() {
+        related_pin : "A";
+        timing_type : combinational;
+        when : "!S";
+        intrinsic_rise : 1.0;
+        intrinsic_fall : 1.0;
+      }
+      timing() {
+        related_pin : "B";
+        timing_type : combinational;
+        when : "S";
+        intrinsic_rise : 5.0;
+        intrinsic_fall : 5.0;
+      }
+      internal_power() {
+        related_pin : "A";
+        when : "!S";
+        rise_power(scalar) { values("1.0"); }
+        fall_power(scalar) { values("1.0"); }
+      }
+      internal_power() {
+        related_pin : "B";
+        when : "S";
+        rise_power(scalar) { values("2.0"); }
+        fall_power(scalar) { values("2.0"); }
+      }
+    }
+  }
+}

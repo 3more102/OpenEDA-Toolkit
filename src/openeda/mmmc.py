@@ -74,6 +74,8 @@ def analyze_mmmc(
     constraints: SDCConstraints | None = None,
     crpr: bool = False,
     aocv=None,
+    aocv_distances=None,
+    case_analysis: dict[str, int | bool] | None = None,
 ) -> MMMCResult:
     if not views:
         raise ValueError("MMMC requires at least one timing view")
@@ -91,7 +93,7 @@ def analyze_mmmc(
                 netlist,view.library,constraints,
                 wire_delay=scaled_late,wire_delay_min=scaled_early,
                 input_slews=input_slews,output_loads=output_loads,clock_slew=clock_slew,
-                use_tables=use_tables,net_delays=view.net_delays,max_paths=max_paths,crpr=crpr,aocv=aocv,
+                use_tables=use_tables,net_delays=view.net_delays,max_paths=max_paths,crpr=crpr,aocv=aocv,aocv_distances=aocv_distances,case_analysis=case_analysis,
             )
         else:
             result=analyze_timing(
@@ -103,7 +105,7 @@ def analyze_mmmc(
                 use_tables=use_tables,net_delays=view.net_delays,
                 derates=constraints.derates if constraints is not None else None,max_paths=max_paths,
                 clock_waveform=(constraints.clocks[constraints.clock_name].waveform if constraints is not None and constraints.clock_name in constraints.clocks else None),
-                crpr=crpr,aocv=aocv,
+                crpr=crpr,aocv=aocv,aocv_distances=aocv_distances,case_analysis=case_analysis,
             )
         results[view.name]=result; modes[view.name]=view.mode
         if view.mode in {"setup","both"} and math.isfinite(result.worst_setup_slack):

@@ -1,0 +1,26 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN comb_path_demo ;
+UNITS DISTANCE MICRONS 1000 ;
+DIEAREA ( 0 0 ) ( 300000 200000 ) ;
+COMPONENTS 3 ;
+- u_and AND2 + PLACED ( 20000 40000 ) N ;
+- u_inv INV + PLACED ( 120000 50000 ) N ;
+- u_or OR2 + PLACED ( 240000 100000 ) N ;
+END COMPONENTS
+PINS 4 ;
+- a + NET a + DIRECTION INPUT + PLACED ( 0 30000 ) N ;
+- b + NET b + DIRECTION INPUT + PLACED ( 0 50000 ) N ;
+- c + NET c + DIRECTION INPUT + PLACED ( 300000 120000 ) N ;
+- y + NET y + DIRECTION OUTPUT + PLACED ( 300000 100000 ) N ;
+END PINS
+NETS 6 ;
+- a ( PIN a ) ( u_and A ) ;
+- b ( PIN b ) ( u_and B ) ;
+- c ( PIN c ) ( u_or B ) ;
+- n1 ( u_and Y ) ( u_inv A ) ;
+- n2 ( u_inv Y ) ( u_or A ) ;
+- y ( u_or Y ) ( PIN y ) ;
+END NETS
+END DESIGN

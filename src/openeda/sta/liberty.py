@@ -324,9 +324,12 @@ def _power_tables(group: LibertyGroup, names: set[str], templates: dict[str, Lib
 
 
 def _merge_arcs(arcs: list[TimingArc]) -> list[TimingArc]:
-    merged: dict[tuple[str,str,str], TimingArc] = {}
+    # Keep distinct conditional arcs separate.  Two arcs with different Liberty
+    # ``when`` predicates describe different functional modes and must not be
+    # collapsed into one unconditional timing envelope.
+    merged: dict[tuple[str,str,str,str|None], TimingArc] = {}
     for arc in arcs:
-        key = (arc.src, arc.dst, arc.kind)
+        key = (arc.src, arc.dst, arc.kind, arc.when)
         if key not in merged:
             merged[key] = arc; continue
         old = merged[key]
@@ -334,8 +337,9 @@ def _merge_arcs(arcs: list[TimingArc]) -> list[TimingArc]:
             arc.src, arc.dst, max(old.delay, arc.delay), min(old.early_delay, arc.early_delay), arc.kind,
             old.delay_tables + arc.delay_tables,
             old.transition_tables + arc.transition_tables,
+            arc.when,
         )
-    return [merged[k] for k in sorted(merged)]
+    return [merged[k] for k in sorted(merged, key=lambda k: (k[0], k[1], k[2], k[3] or ""))]
 
 
 def parse_liberty(path: str | Path) -> TimingLibrary:
@@ -358,6 +362,7 @@ def parse_liberty(path: str | Path) -> TimingLibrary:
         cell_name = _arg_name(cell_group)
         pin_directions: dict[str,str] = {}
         pin_capacitance: dict[str,float] = {}
+        pin_functions: dict[str,str] = {}
         arcs: list[TimingArc] = []
         checks: list[TimingCheck] = []
         internal_power: list[PowerArc] = []
@@ -374,6 +379,8 @@ def parse_liberty(path: str | Path) -> TimingLibrary:
             pin_name = _arg_name(pin_group)
             direction = _unquote(pin_group.attrs.get("direction", "")).strip()
             if direction: pin_directions[pin_name] = direction
+            function = _unquote(pin_group.attrs.get("function", "")).strip()
+            if function: pin_functions[pin_name] = function
             caps: list[float] = []
             for key in ("capacitance", "rise_capacitance", "fall_capacitance"):
                 if key in pin_group.attrs: caps.extend(_numbers(pin_group.attrs[key]))
@@ -407,31 +414,32 @@ def parse_liberty(path: str | Path) -> TimingLibrary:
                 if not related_raw: continue
                 related_pins = related_raw.split()
                 timing_type = _unquote(timing.attrs.get("timing_type", "combinational")).strip()
+                when = _unquote(timing.attrs.get("when", "")).strip() or None
 
                 if timing_type.startswith("setup_"):
                     value = _constraint_value(timing, scale)
                     tables = _tables(timing, {"rise_constraint","fall_constraint"}, templates, scale)
                     for clock_pin in related_pins:
-                        checks.append(TimingCheck(pin_name, clock_pin, "setup", value, tables))
+                        checks.append(TimingCheck(pin_name, clock_pin, "setup", value, tables, when))
                     continue
                 if timing_type.startswith("hold_"):
                     value = _constraint_value(timing, scale)
                     tables = _tables(timing, {"rise_constraint","fall_constraint"}, templates, scale)
                     for clock_pin in related_pins:
-                        checks.append(TimingCheck(pin_name, clock_pin, "hold", value, tables))
+                        checks.append(TimingCheck(pin_name, clock_pin, "hold", value, tables, when))
                     continue
 
                 if timing_type.startswith("recovery_"):
                     value = _constraint_value(timing, scale)
                     tables = _tables(timing, {"rise_constraint","fall_constraint"}, templates, scale)
                     for clock_pin in related_pins:
-                        checks.append(TimingCheck(pin_name, clock_pin, "recovery", value, tables))
+                        checks.append(TimingCheck(pin_name, clock_pin, "recovery", value, tables, when))
                     continue
                 if timing_type.startswith("removal_"):
                     value = _constraint_value(timing, scale)
                     tables = _tables(timing, {"rise_constraint","fall_constraint"}, templates, scale)
                     for clock_pin in related_pins:
-                        checks.append(TimingCheck(pin_name, clock_pin, "removal", value, tables))
+                        checks.append(TimingCheck(pin_name, clock_pin, "removal", value, tables, when))
                     continue
 
                 early, late = _delay_range(timing, scale)
@@ -441,7 +449,7 @@ def parse_liberty(path: str | Path) -> TimingLibrary:
                 elif timing_type.startswith("combinational") or not timing_type: kind = "combinational"
                 else: continue
                 for src in related_pins:
-                    arcs.append(TimingArc(src, pin_name, late, early, kind, delay_tables, transition_tables))
+                    arcs.append(TimingArc(src, pin_name, late, early, kind, delay_tables, transition_tables, when))
 
         cells[cell_name] = TimingCell(
             name=cell_name,
@@ -449,6 +457,7 @@ def parse_liberty(path: str | Path) -> TimingLibrary:
             checks=checks,
             pin_directions=pin_directions,
             pin_capacitance=pin_capacitance,
+            pin_functions=pin_functions,
             leakage_power=max(leakage_values) if leakage_values else None,
             internal_power=internal_power,
             min_pulse_width=min_pulse_width,

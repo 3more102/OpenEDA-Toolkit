@@ -1,0 +1,15 @@
+{
+  "schema": "openeda-cdc-protocol-v1",
+  "schema_revision": 2,
+  "ready": true,
+  "findings": [
+    {
+      "protocol_id": "gray_status",
+      "kind": "gray_bus",
+      "status": "WARNING",
+      "code": "gray_temporal_property_unproven",
+      "message": "structural synchronization is present; temporal one-bit transition proof is still required",
+      "crossings": []
+    }
+  ]
+}

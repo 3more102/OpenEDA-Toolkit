@@ -1,0 +1,17 @@
+{
+  "name": "v28_case_demo",
+  "ports": {
+    "MODE": {"direction": "input", "net": "nmode"},
+    "A": {"direction": "input", "net": "na"},
+    "B": {"direction": "input", "net": "nb"},
+    "Y": {"direction": "output", "net": "ny"}
+  },
+  "cell_types": {
+    "INV": {"inputs": ["A"], "outputs": ["Y"]},
+    "MUX2": {"inputs": ["A", "B", "S"], "outputs": ["Y"]}
+  },
+  "cells": [
+    {"name": "u_inv", "type": "INV", "connections": {"A": "nmode", "Y": "nsel"}},
+    {"name": "u_mux", "type": "MUX2", "connections": {"A": "na", "B": "nb", "S": "nsel", "Y": "ny"}}
+  ]
+}

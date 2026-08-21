@@ -1,0 +1,13 @@
+{
+  "protocols": [
+    {
+      "id": "req_ack_demo",
+      "kind": "handshake",
+      "source_domain": "clk_a",
+      "destination_domain": "clk_b",
+      "request": ["req_src_q"],
+      "acknowledge": ["ack_src_q"],
+      "reason": "two-way request/acknowledge transfer"
+    }
+  ]
+}

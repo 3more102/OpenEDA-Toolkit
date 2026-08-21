@@ -1,0 +1,14 @@
+{
+  "nominal_voltage_v": 1.0,
+  "nodes": [
+    {"name": "VDD_PAD", "fixed_voltage_v": 1.0},
+    {"name": "spine", "current_a": 0.02},
+    {"name": "cpu_region", "current_a": 0.08},
+    {"name": "dma_region", "current_a": 0.05}
+  ],
+  "resistors": [
+    {"a": "VDD_PAD", "b": "spine", "resistance_ohm": 0.05},
+    {"a": "spine", "b": "cpu_region", "resistance_ohm": 0.08},
+    {"a": "spine", "b": "dma_region", "resistance_ohm": 0.10}
+  ]
+}

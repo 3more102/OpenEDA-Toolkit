@@ -48,4 +48,9 @@ See `JTAG_MBIST.md` for command examples and scope boundaries.
 
 ## Remaining DFT scope
 
-Production EDT/X-masking, tester-format export (STIL/WGL), layout-derived bridge extraction, path-delay tester timing, BSDL/board ATPG, LBIST/MISR, memory repair/BIRA/BISR and industrial X-aware fault simulation remain outside the built-in engine. Dedicated commercial or qualified open backends should be used where those capabilities are required.
+OpenEDA includes deterministic PRPG/MISR LBIST architecture planning, a synthesizable shift/capture sequencer skeleton, and logical SRAM BIRA/BISR planning. Production EDT/X-masking, STIL/WGL tester export, X-bounding, at-speed LBIST qualification, layout-derived bridge extraction, path-delay tester timing, BSDL/board ATPG, macro-specific fuse encoding, and industrial X-aware fault simulation remain outside the built-in engine. Dedicated commercial or qualified open backends should be used where those capabilities are required.
+
+## v2.3 LBIST architecture planning
+
+`openeda lbist-plan` creates a deterministic PRPG/MISR plan, reports scan/capture/total cycles, and can emit a synthesizable SHIFT/CAPTURE controller skeleton. It is not production LBIST signoff and does not model X-bounding, at-speed clock implementation, achieved fault coverage, or test-power constraints.
+

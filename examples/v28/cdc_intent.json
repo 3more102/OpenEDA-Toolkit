@@ -1,0 +1,19 @@
+{
+  "protocols": [
+    {
+      "id": "gray_pointer",
+      "kind": "gray_bus",
+      "source_domain": "write",
+      "destination_domain": "read",
+      "members": ["wr_gray[0]", "wr_gray[1]", "wr_gray[2]"]
+    },
+    {
+      "id": "request_ack",
+      "kind": "handshake",
+      "source_domain": "control",
+      "destination_domain": "worker",
+      "request": "req",
+      "acknowledge": "ack_sync"
+    }
+  ]
+}

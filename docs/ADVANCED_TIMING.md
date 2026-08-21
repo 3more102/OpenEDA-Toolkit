@@ -77,3 +77,8 @@ A timing view selects a Liberty model, analysis mode, optional SPEF and scaling 
 ## Remaining built-in STA limits
 
 The internal engine does not model distributed coupled-RC crosstalk/SI, statistical POCV, CCS/ECSM waveform propagation, voltage-temperature interpolation between arbitrary libraries, or full Tcl/SDC semantics. Those remain external signoff-backend responsibilities.
+
+## v2.3 distance-aware AOCV
+
+`openeda aocv-distance-map <placed.def>` derives per-net HPWL annotations and reports physical annotation coverage. `openeda sta` accepts either `--aocv-distance-def` or a reusable `--aocv-distance-map`. The model is deterministic early screening and is not foundry-qualified AOCV/POCV signoff.
+

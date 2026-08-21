@@ -1,0 +1,25 @@
+{
+  "protocols": [
+    {
+      "id": "gray_pointer",
+      "kind": "gray_bus",
+      "members": ["gray*"]
+    },
+    {
+      "id": "request_acknowledge",
+      "kind": "handshake",
+      "request": ["req"],
+      "acknowledge": ["ack"],
+      "max_latency_ns": 5.0,
+      "require_request_hold": true
+    },
+    {
+      "id": "payload_transfer",
+      "kind": "bundled_data",
+      "data": ["data*"],
+      "control": ["valid"],
+      "data_setup_ns": 1.0,
+      "data_hold_ns": 1.0
+    }
+  ]
+}

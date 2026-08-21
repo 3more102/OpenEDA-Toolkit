@@ -1,0 +1,12 @@
+{
+  "clock": "core_clk",
+  "source": "clk_in",
+  "nodes": [
+    {"name": "clk_in"},
+    {"name": "clkbuf_left", "parent": "clk_in", "delay_ns": 0.08},
+    {"name": "clkbuf_right", "parent": "clk_in", "delay_ns": 0.10},
+    {"name": "u_cpu/reg0/CK", "parent": "clkbuf_left", "delay_ns": 0.04, "sink": true},
+    {"name": "u_cpu/reg1/CK", "parent": "clkbuf_left", "delay_ns": 0.05, "sink": true},
+    {"name": "u_dma/reg0/CK", "parent": "clkbuf_right", "delay_ns": 0.05, "sink": true}
+  ]
+}

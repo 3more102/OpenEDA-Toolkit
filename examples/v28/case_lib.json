@@ -1,0 +1,17 @@
+{
+  "cells": {
+    "INV": {
+      "pin_directions": {"A": "input", "Y": "output"},
+      "pin_functions": {"Y": "!A"},
+      "arcs": [{"from": "A", "to": "Y", "delay": 0.2}]
+    },
+    "MUX2": {
+      "pin_directions": {"A": "input", "B": "input", "S": "input", "Y": "output"},
+      "pin_functions": {"Y": "(A & !S) | (B & S)"},
+      "arcs": [
+        {"from": "A", "to": "Y", "delay": 5.0, "when": "!S"},
+        {"from": "B", "to": "Y", "delay": 1.0, "when": "S"}
+      ]
+    }
+  }
+}

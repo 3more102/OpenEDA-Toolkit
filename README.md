@@ -1,6 +1,6 @@
 # OpenEDA Toolkit
 
-**Version 2.0.1 — constraint coverage, timing-exception audit, cross-view design consistency, timing correlation, deterministic scenario execution, and Pareto DSE**
+**Version 3.0.0 — unified cross-analysis closure ledger, auditable waivers, and baseline issue tracking**
 
 OpenEDA Toolkit combines transparent built-in analysis with established open-source EDA backends to provide one project format and one CLI from RTL through physical implementation and signoff hooks.
 
@@ -10,10 +10,10 @@ OpenEDA Toolkit combines transparent built-in analysis with established open-sou
 - Verilator lint + Icarus Verilog simulation adapters
 - Yosys synthesis and technology mapping
 - Yosys formal equivalence checks plus bounded/inductive SystemVerilog assertion proof through the SAT engine
-- Structural CDC/RDC screening with SDC clock-domain propagation, 2-flop synchronizer recognition and reset-domain diagnostics
+- Structural CDC/RDC screening with SDC clock-domain propagation, 2-flop synchronizer recognition, reset-domain diagnostics, and explicit reset-intent synchronized-deassertion evidence
 - Native netlist IR, connectivity graph, cycle/driver validation
 - Liberty parsing with slew/load lookup-table interpolation, pin capacitance, transition propagation, setup/hold/recovery/removal, pulse-width/min-period checks, internal-power tables and propagated clocks
-- Multi-clock/generated-clock SDC, clock waveforms, clock groups, false/multicycle paths, early/late timing derates, CRPR and stage-based AOCV
+- Multi-clock/generated-clock SDC, clock waveforms, divide/multiply/invert/edge-shift generated clocks, clock groups, false/multicycle paths, early/late timing derates, CRPR and stage-based AOCV
 - PDK manifests for LEF/Liberty/layers/RCX/DRC/LVS configuration
 - open_pdks SKY130A / `sky130_fd_sc_hd` and GF180MCU discovery, validation, corner indexing and workspace generation
 - OpenROAD floorplan, hierarchical macro planning, placement blockages, timing repair, CTS, global routing, detailed routing, reports and DEF/OpenDB/netlist output
@@ -22,18 +22,300 @@ OpenEDA Toolkit combines transparent built-in analysis with established open-sou
 - SPEF parsing/back-annotation including coupling capacitance, analytical early/late SI delay windows, estimated SPEF and optional OpenRCX extraction
 - Multi-mode/multi-corner (MMMC) internal timing views and top-N timing paths
 - VCD/SAIF activity extraction, hierarchical SAIF scope preservation, per-block first-order power estimation, Liberty power-table inspection and OpenSTA post-layout power reporting
+- Multi-voltage power-intent implementation audit with voltage-aware level-shifter checks, power-state-aware isolation checks, retention implementation checks, and explicit UPF subset inventory
 - KLayout DEF/LEF → GDS/OASIS stream-out
 - Antenna repair/check, density metal fill, PDNSim IR-drop/EM hooks
 - KLayout DRC + Magic extraction + Netgen LVS with machine-readable result parsing
 - Project quality gates for WNS/TNS, clock skew, power, DRC, antenna, IR drop and LVS
 - Structural DFT scan-chain insertion with JSON/Verilog output, stuck-at / two-vector transition / bridging / explicit path-delay ATPG, deterministic scan-compression planning, fault diagnosis and OpenROAD placement-aware DFT plan execution
-- IEEE 1149.1 TAP/boundary-register planning with synthesizable integration RTL, plus March C- MBIST planning and controller skeleton generation
+- IEEE 1149.1 TAP/boundary-register planning with synthesizable integration RTL, March C- MBIST planning/controller skeleton generation, and exact spare-row/spare-column SRAM BIRA/BISR planning
 - ASAP7 and IHP SG13G2 OpenROAD-flow-scripts platform discovery/workspace generation in addition to SKY130/GF180
 - Reproducible run manifests with config hash, tool discovery and Git revision
 - JSON + self-contained HTML QoR reports, run-to-run QoR comparison, JSONL history and multi-run SVG trend dashboard with client-side metric filtering
+- Unified cross-analysis closure ledger with stable issue IDs, project-wide auditable waivers, expiry/unused/conflict detection, HTML dashboard, and NEW/RESOLVED/PERSISTENT baseline diff
 - SPEF coupling-based SI delay windows plus conservative lumped capacitive noise screening, both explicitly marked analytical/non-signoff
 - Dry-run script generation for backend flows
 
+
+
+## v3.0 unified closure ledger
+
+Normalize findings from multiple OpenEDA analyzers into one stable project-wide issue ledger:
+
+```bash
+openeda closure build \
+  examples/v30/current_design_check.json \
+  examples/v30/current_cdc_protocol.json \
+  --waivers examples/v30/closure_waivers.json \
+  --as-of 2026-08-21 \
+  --html build/v30/closure.html \
+  -o build/v30/current_closure.json \
+  --fail-on-open-error
+```
+
+Compare closure state between two runs using stable issue IDs:
+
+```bash
+openeda closure diff build/v30/baseline_closure.json \
+  build/v30/current_closure.json \
+  -o build/v30/closure_diff.json
+```
+
+Waived issues remain visible with justification and expiry. Expired/unused waivers are audited, and overlapping active waivers are treated as conflicts rather than silently selected. The closure layer does not upgrade analytical screening into signoff; authority remains with the underlying analyzer/backend. See `docs/V30_CLOSURE_LEDGER.md`.
+
+## v2.9 multi-voltage power intent and UPF inventory
+
+Audit implemented low-power crossings against explicit voltage domains, level-shifter/isolation policies, retention requirements, and power states:
+
+```bash
+openeda power-intent-check \
+  --netlist examples/v29/low_power_netlist.json \
+  --intent examples/v29/power_intent.json \
+  --fail-on-error -o build/v29/power_intent.json
+```
+
+Inventory the explicitly supported UPF subset while keeping unsupported commands visible:
+
+```bash
+openeda upf-info examples/v29/design.upf -o build/v29/upf_inventory.json
+```
+
+The structural audit follows functional crossings through explicit interface-cell chains, so a path such as `PD_CORE -> level shifter -> isolation -> PD_AON` is checked as one logical crossing. Voltage differences drive level-shifter requirements, power states drive isolation requirements, and selected state elements are checked against declared retention-cell types. This is an implementation-oriented screening layer, **not full IEEE 1801 semantic elaboration or low-power signoff**. See `docs/V29_POWER_INTENT.md`.
+
+## v2.8 propagated case analysis and formal intent property packs
+
+Inspect how an explicit mode constant propagates through combinational Liberty output functions:
+
+```bash
+openeda case-propagate --netlist examples/v28/case_netlist.json \
+  --lib examples/v28/case_lib.json --case MODE=0 \
+  -o build/v28/case_propagation.json
+```
+
+Generate backend-neutral CDC/RDC SystemVerilog Assertions without claiming they were proven:
+
+```bash
+openeda formal-intent-pack \
+  --cdc-intent examples/v28/cdc_intent.json \
+  --rdc-intent examples/v28/rdc_formal_intent.json \
+  --domain-clocks examples/v28/domain_clocks.json \
+  --bind-top dut -o build/v28/formal_intent
+```
+
+The formal pack contains checker modules, a binding template, and a manifest with `proof_executed: false`. Wildcard or insufficiently mapped intent remains unresolved instead of being converted into invented properties. See `docs/V28_CASE_FORMAL_INTENT.md`.
+
+## v2.7 timing waveforms, temporal reset sequencing, and reproducibility bundles
+
+Render an explanatory setup/hold waveform from a timing report:
+
+```bash
+openeda timing-waveform examples/v27/timing_report.json \
+  --clock-period 10 --setup 0.2 --hold 0.1 --uncertainty 0.05 \
+  -o build/v27/timing_waveform.svg --json-output build/v27/timing_waveform.json
+```
+
+Audit reset pulse width, synchronized deassertion, and release ordering from an observed VCD trace:
+
+```bash
+openeda rdc-temporal examples/v27/reset_trace.vcd \
+  --intent examples/v27/reset_temporal_intent.json \
+  --fail-on-error -o build/v27/rdc_temporal.json
+```
+
+Generate a reproducibility handoff bundle from an environment profile:
+
+```bash
+openeda repro-bundle examples/v27/environment_profile.json \
+  -o build/v27/repro_bundle
+```
+
+The timing waveform is reconstructed explanatory data rather than an event-driven simulation trace. The reset analysis is dynamic VCD evidence and explicitly not formal proof. The reproducibility command emits a Containerfile **skeleton** and records that no image was built. See `docs/V27_TIMING_RDC_REPRO.md`.
+
+## v2.6 distributed SI, path visualization, and environment reproducibility
+
+Run a distributed victim-RC crosstalk transient screen from SPEF:
+
+```bash
+openeda distributed-si examples/v26/distributed.spef \
+  --net victim --driver-node victim --receiver-node victim:2 \
+  --driver-resistance 25 --aggressor-rise 0.05 \
+  --duration 0.5 --timestep 0.005 -o build/v26/distributed_si.json
+```
+
+Render a machine timing path as standalone SVG:
+
+```bash
+openeda timing-path-svg examples/v26/timing_report.json \
+  -o build/v26/critical_path.svg
+```
+
+Capture and compare the analysis environment:
+
+```bash
+openeda env-profile capture -o build/v26/environment.json
+openeda env-profile compare baseline.json build/v26/environment.json
+```
+
+The distributed transient solver is a linear early-screening model and is explicitly **not signoff SI**. See `docs/V26_DISTRIBUTED_SI_VISUAL_REPRO.md`.
+
+## v2.5 coupling-risk, clock-tree, and resistive IR analysis
+
+Rank directional SPEF aggressor/victim pairs using transparent coupling/activity metrics:
+
+```bash
+openeda spef-coupling-rank examples/coupled.spef \
+  --activity examples/v25/activity.json --top 10
+```
+
+Check explicit clock-tree sink latency, skew, depth and fanout:
+
+```bash
+openeda clock-tree-check examples/v25/clock_tree.json \
+  --max-skew 0.04 --max-fanout 2 --max-latency 0.20 \
+  --fail-on-violation
+```
+
+Solve a linear DC resistor network with fixed-voltage sources and static current sinks:
+
+```bash
+openeda ir-network examples/v25/ir_network.json \
+  --max-drop-percent 3.0 --fail-on-violation
+```
+
+All three are analytical screening models. They do not replace signoff crosstalk, CTS extraction, or qualified IR/EM analysis. See `docs/V25_SI_CLOCK_IR.md`.
+
+
+## v2.4 conditional Liberty timing and temporal CDC traces
+
+Apply SDC case analysis to conditional Liberty `when` arcs/checks:
+
+```bash
+openeda sta examples/v24/mux_netlist.json --lib examples/v24/mux.lib \
+  --sdc examples/v24/case_analysis.sdc
+```
+
+Audit temporal CDC behavior exercised by a VCD trace:
+
+```bash
+openeda cdc-temporal examples/v24/protocol_trace.vcd \
+  --intent examples/v24/protocols.json --fail-on-error
+```
+
+Inspect conditional internal-power arcs in a selected logic mode:
+
+```bash
+openeda liberty-power examples/v24/mux.lib --cell MUX2 --pin-value S=0
+```
+
+Unknown Liberty conditions are retained conservatively. The CDC temporal checker is dynamic trace evidence, not formal proof; unexercised or X/Z-inconclusive properties remain visible. See `docs/V24_CONDITIONAL_TIMING_TEMPORAL_CDC.md`.
+
+
+## v2.3 physical-aware AOCV, CDC protocol intent, and LBIST scheduling
+
+Generate a placed-DEF AOCV distance map with explicit coverage:
+
+```bash
+openeda aocv-distance-map examples/v23/comb_placed.def -o build/v23/distances.json
+```
+
+Use it in STA with a stage/distance-aware AOCV profile:
+
+```bash
+openeda sta examples/comb_netlist.json --lib examples/timing_lib.json \
+  --clock-period 2.0 --aocv examples/v23/aocv_distance.json \
+  --aocv-distance-map build/v23/distances.json
+```
+
+Audit CDC transfers against explicit protocol intent and require complete ownership:
+
+```bash
+openeda cdc-protocol examples/v23/cdc_handshake_netlist.json \
+  --lib examples/cdc_lib.json --sdc examples/cdc_constraints.sdc \
+  --intent examples/v23/cdc_handshake_intent.json \
+  --require-complete-coverage --fail-on-error
+```
+
+Plan LBIST with real scan/capture cycle accounting and emit an integration skeleton:
+
+```bash
+openeda lbist-plan --chains 8 --patterns 1024 --scan-length 128 \
+  --capture-cycles 1 --prpg-width 16 --misr-width 16 \
+  --verilog-output build/v23/openeda_lbist.sv -o build/v23/lbist.json
+```
+
+These are early-closure/integration models. Distance-aware AOCV is not foundry signoff variation analysis, CDC protocol intent does not prove temporal protocol properties, and the LBIST wrapper does not replace production DFT qualification. See `docs/V23_PHYSICAL_CDC_LBIST.md`.
+
+
+## v2.2 reset intent, memory repair, and generated-clock transforms
+
+Audit reset-domain intent and require structurally recognized synchronous deassertion:
+
+```bash
+openeda rdc-check examples/v22/rdc_netlist.json \
+  --lib examples/v22/rdc_lib.json \
+  --sdc examples/v22/rdc.sdc \
+  --intent examples/v22/reset_intent.json \
+  --fail-on-unsafe \
+  -o build/v22/rdc.json
+```
+
+The RDC intent engine traces only explicitly declared reset pass-through cell types, discovers same-domain Q-to-D synchronizer chains whose stages share the raw asynchronous reset, and classifies target reset pins as synchronized, direct asynchronous, or unproven. Its evidence is structural and intentionally does **not** claim formal/signoff RDC proof.
+
+Plan SRAM repair from measured failure coordinates using an exact deterministic spare-row/spare-column search:
+
+```bash
+openeda memory-repair examples/v22/memory_failures.json \
+  --fail-on-unrepairable \
+  -o build/v22/memory_repair.json
+```
+
+The result contains the selected bad rows/columns, logical spare assignments, unrepaired failures when redundancy is insufficient, coverage, and a deterministic SHA-256 repair signature. Fuse encoding and physical redundancy mux implementation remain memory-macro specific.
+
+Generated clocks now accept standard explicit edge transforms in addition to divide/multiply ratios:
+
+```tcl
+create_clock -name src -period 10 -waveform {1 4} [get_ports clk]
+create_generated_clock -name g -source [get_clocks src] \
+  -edges {2 3 4} -edge_shift {0.5 1.0 1.5} [get_pins u_div/CLK]
+```
+
+`-invert` is also supported for ratio-generated clocks. The parser resolves generated period, duty cycle, and phase offset and the domain-aware internal STA engine applies the phase offset at the generated clock root.
+
+
+## v2.1 explainable closure and provenance integrity
+
+Explain why an incremental `FlowEngine` stage will run or reuse cache:
+
+```python
+from openeda import FlowEngine
+
+# engine is constructed from your StageSpec graph
+print(engine.explain())
+```
+
+The explanation distinguishes changed declared inputs, changed stage configuration, changed dependency cache keys, output tampering/missing outputs, forced execution, disabled resume, and valid cache reuse.
+
+Verify or compare reproducible run manifests:
+
+```bash
+openeda manifest verify build/run_manifest.json
+openeda manifest diff baseline/run_manifest.json current/run_manifest.json
+```
+
+Audit structural ECO/netlist changes before or alongside a real formal-equivalence run:
+
+```bash
+openeda netlist-diff baseline.json current.json -o build/netlist_diff.json
+```
+
+Scale built-in MMMC scenario analysis while preserving deterministic output order:
+
+```bash
+openeda scenarios run examples/v20/scenarios.json --jobs 4
+openeda scenarios run examples/v20/scenarios.json --mode functional --corner slow
+```
+
+`netlist-diff` is a structural comparison, not proof of logical equivalence. Scenario parallelism applies to the built-in analytical STA engine and does not imply external signoff execution.
 
 ## v2.0 constraint/signoff-correlation infrastructure
 

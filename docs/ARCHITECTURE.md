@@ -38,4 +38,4 @@ Clock propagation reuses the same combinational graph but starts only from the s
 
 ## Extension direction
 
-The next timing layer adds Liberty lookup-table interpolation, transition/load propagation, timing exceptions, multiple clocks/corners, and top-N path reporting. Power and physical-design engines remain separate consumers of the same netlist IR.
+The timing layer includes Liberty lookup-table interpolation, transition/load propagation, timing exceptions, multiple clocks/corners, generated-clock edge/phase transforms, CRPR/AOCV, SPEF annotation, and top-N path reporting. Power and physical-design engines remain separate consumers of the same netlist IR.

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openeda-toolkit"
-version = "2.0.1"
-description = "An ASIC-oriented EDA automation framework with incremental orchestration, constraint coverage, timing correlation, CDC/RDC, STA/DFT, ECO/PPA exploration, physical analytics, power, plugins, and open-tool backend adapters."
+version = "3.0.0"
+description = "An ASIC-oriented EDA automation framework with STA timing waveforms, CDC/RDC temporal and structural auditing, DFT, physical-aware analysis, reproducibility bundles, ECO/PPA exploration, power, plugins, and open-tool backend adapters."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{name = "OpenEDA Toolkit Contributors"}]

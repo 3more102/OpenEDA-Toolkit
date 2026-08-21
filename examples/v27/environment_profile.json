@@ -1,0 +1,21 @@
+{
+  "schema": "openeda-environment-profile-v1",
+  "openeda_version": "2.7.0",
+  "python": {
+    "version": "3.11.9",
+    "implementation": "CPython",
+    "executable": "/usr/bin/python3"
+  },
+  "platform": {
+    "system": "Linux",
+    "release": "example",
+    "machine": "x86_64",
+    "platform": "Linux-example-x86_64"
+  },
+  "tools": [
+    {"name": "Graphviz", "executable": "dot", "available": true, "path": "/usr/bin/dot", "version": "example"},
+    {"name": "OpenSTA", "executable": "sta", "available": false, "path": null, "version": null}
+  ],
+  "selected_environment": {"LANG": "C.UTF-8", "LC_ALL": null, "TZ": "UTC"},
+  "profile_sha256": "example-profile-not-a-host-capture"
+}

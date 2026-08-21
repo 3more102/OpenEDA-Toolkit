@@ -1,0 +1,21 @@
+{
+  "resets": [
+    {
+      "id": "por",
+      "reset": "por_n",
+      "clock": "clk_core",
+      "active_level": 0,
+      "synchronized_reset": "por_sync_n",
+      "min_sync_cycles": 2
+    },
+    {
+      "id": "core",
+      "reset": "core_rst_n",
+      "clock": "clk_core",
+      "active_level": 0,
+      "synchronized_reset": "core_sync_n",
+      "min_sync_cycles": 2,
+      "depends_on": ["por"]
+    }
+  ]
+}

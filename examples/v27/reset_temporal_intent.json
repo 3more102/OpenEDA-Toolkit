@@ -1,0 +1,23 @@
+{
+  "resets": [
+    {
+      "id": "bus_reset",
+      "reset": "rst_n",
+      "clock": "clk",
+      "active_level": 0,
+      "synchronized_reset": "rst_sync_n",
+      "min_assert_ns": 10.0,
+      "min_sync_cycles": 2,
+      "max_sync_cycles": 3
+    },
+    {
+      "id": "core_reset",
+      "reset": "core_rst_n",
+      "clock": "clk",
+      "active_level": 0,
+      "min_assert_ns": 10.0,
+      "deassert_edge_tolerance_ns": 0.0,
+      "depends_on": ["bus_reset"]
+    }
+  ]
+}

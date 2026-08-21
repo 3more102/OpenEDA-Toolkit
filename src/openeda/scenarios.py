@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, asdict
 import json
-import math
 from pathlib import Path
 import re
+from typing import Iterable
 
 from .netlist import Netlist, from_yosys_json
 from .sdc import parse_sdc
@@ -80,7 +81,30 @@ def _load_netlist(path: Path, top: str | None = None) -> Netlist:
     return Netlist.from_json(path)
 
 
-def run_internal_scenarios(config_path: str | Path) -> dict:
+def _select_scenarios(scenarios: list[Scenario], *, modes: Iterable[str] | None, corners: Iterable[str] | None) -> list[Scenario]:
+    mode_filter = set(modes or [])
+    corner_filter = set(corners or [])
+    known_modes = {s.mode for s in scenarios}
+    known_corners = {s.corner for s in scenarios}
+    unknown_modes = sorted(mode_filter - known_modes)
+    unknown_corners = sorted(corner_filter - known_corners)
+    if unknown_modes:
+        raise ValueError("unknown scenario mode(s): " + ", ".join(unknown_modes))
+    if unknown_corners:
+        raise ValueError("unknown scenario corner(s): " + ", ".join(unknown_corners))
+    return [
+        s for s in scenarios
+        if (not mode_filter or s.mode in mode_filter) and (not corner_filter or s.corner in corner_filter)
+    ]
+
+
+def run_internal_scenarios(
+    config_path: str | Path,
+    *,
+    jobs: int | None = None,
+    modes: Iterable[str] | None = None,
+    corners: Iterable[str] | None = None,
+) -> dict:
     p = Path(config_path).resolve()
     cfg = json.loads(p.read_text(encoding="utf-8"))
     base = p.parent
@@ -90,13 +114,20 @@ def run_internal_scenarios(config_path: str | Path) -> dict:
     if not netlist_path.is_absolute():
         netlist_path = (base / netlist_path).resolve()
     netlist = _load_netlist(netlist_path, top=cfg.get("top"))
-    scenarios = expand_scenarios(cfg, base=base)
+    all_scenarios = expand_scenarios(cfg, base=base)
+    scenarios = _select_scenarios(all_scenarios, modes=modes, corners=corners)
+    if not scenarios:
+        raise ValueError("scenario selection produced no scenarios")
+
     max_paths = int(cfg.get("max_paths", 10))
     wire_delay = float(cfg.get("wire_delay", 0.0))
     wire_delay_min = float(cfg.get("wire_delay_min", wire_delay))
-    results: list[dict] = []
+    requested_jobs = int(jobs if jobs is not None else cfg.get("jobs", 1))
+    if requested_jobs < 1:
+        raise ValueError("scenario jobs must be >= 1")
+    worker_count = min(requested_jobs, len(scenarios))
 
-    for sc in scenarios:
+    def run_one(sc: Scenario) -> dict:
         lib_path = Path(sc.library)
         library = TimingLibrary.from_liberty(lib_path) if lib_path.suffix.lower() == ".lib" else TimingLibrary.from_json(lib_path)
         constraints = parse_sdc(sc.sdc)
@@ -131,17 +162,50 @@ def run_internal_scenarios(config_path: str | Path) -> dict:
                 derates=constraints.derates,
                 clock_waveform=waveform,
             )
-        row = {"scenario": sc.to_dict(), **result.to_dict()}
-        results.append(row)
+        return {"scenario": sc.to_dict(), **result.to_dict()}
 
+    if worker_count == 1:
+        results = [run_one(sc) for sc in scenarios]
+    else:
+        completed: dict[str, dict] = {}
+        with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="openeda-scenario") as pool:
+            futures = {pool.submit(run_one, sc): sc for sc in scenarios}
+            for future in as_completed(futures):
+                sc = futures[future]
+                try:
+                    completed[sc.id] = future.result()
+                except Exception as exc:
+                    raise RuntimeError(f"scenario {sc.id} failed: {type(exc).__name__}: {exc}") from exc
+        results = [completed[sc.id] for sc in scenarios]
+
+    results.sort(key=lambda x: x["scenario"]["id"])
     setup_rows = [x for x in results if x["scenario"]["check_mode"] in {"setup", "both"} and x.get("worst_setup_slack") is not None]
     hold_rows = [x for x in results if x["scenario"]["check_mode"] in {"hold", "both"} and x.get("worst_hold_slack") is not None]
     worst_setup = min(setup_rows, key=lambda x: (x["worst_setup_slack"], x["scenario"]["id"])) if setup_rows else None
     worst_hold = min(hold_rows, key=lambda x: (x["worst_hold_slack"], x["scenario"]["id"])) if hold_rows else None
+
+    matrix: dict[str, dict[str, dict]] = {}
+    for row in results:
+        sc = row["scenario"]
+        matrix.setdefault(sc["mode"], {})[sc["corner"]] = {
+            "scenario": sc["id"],
+            "met_timing": bool(row.get("met_timing")),
+            "worst_setup_slack": row.get("worst_setup_slack"),
+            "worst_hold_slack": row.get("worst_hold_slack"),
+            "tns": row.get("tns"),
+        }
+
     return {
-        "schema": "openeda-scenarios-v1",
+        "schema": "openeda-scenarios-v2",
         "model": "deterministic built-in STA scenario execution; external signoff backends are not implied",
         "netlist": str(netlist_path),
+        "selection": {
+            "modes": sorted(set(modes or [])),
+            "corners": sorted(set(corners or [])),
+            "total_available": len(all_scenarios),
+            "selected": len(scenarios),
+        },
+        "execution": {"requested_jobs": requested_jobs, "workers": worker_count, "parallel": worker_count > 1},
         "summary": {
             "scenarios": len(results),
             "passed": sum(bool(x.get("met_timing")) for x in results),
@@ -151,5 +215,6 @@ def run_internal_scenarios(config_path: str | Path) -> dict:
             "worst_hold_scenario": worst_hold["scenario"]["id"] if worst_hold else None,
             "worst_hold_slack": worst_hold.get("worst_hold_slack") if worst_hold else None,
         },
+        "matrix": matrix,
         "results": results,
     }

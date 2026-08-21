@@ -1,0 +1,13 @@
+{
+  "waivers": [
+    {
+      "id": "LP-LEF-001",
+      "source": "openeda-design-check-v1",
+      "code": "LEF_MACRO_MISSING",
+      "object": "MACRO_X",
+      "severity": "ERROR",
+      "justification": "physical abstract is tracked for the next macro handoff; keep issue visible until then",
+      "expires": "2026-09-30"
+    }
+  ]
+}

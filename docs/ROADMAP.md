@@ -23,14 +23,17 @@
 - Early/late cell/net timing derates
 - Optional common-path pessimism removal (CRPR)
 - Stage-count AOCV profiles
+- Liberty conditional `when` timing/check evaluation with SDC case analysis — DONE
+- Combinational Liberty `function` constant propagation for case-analysis pruning — DONE
 
 ### Timing still planned
-- Generated-clock arbitrary edge lists/phase transforms
-- Distance-aware AOCV — NEXT
+- Generated-clock arbitrary edge lists/phase transforms — DONE
+- Distance-aware AOCV from placed DEF HPWL with annotation-coverage reporting — DONE
 - Liberty LVF statistical timing through standalone/OpenROAD OpenSTA — DONE
 - SPEF coupling-capacitance + analytical Miller SI window — DONE
 - Lumped capacitive noise screening — DONE
-- Distributed coupled-RC waveform/noise-window signoff SI — NEXT
+- Distributed victim-RC transient crosstalk waveform screening — DONE
+- Qualified distributed coupled-RC waveform/noise-window signoff SI — NEXT
 - CCS/ECSM waveform propagation
 
 ## Phase 4 — Power and activity — IN PROGRESS
@@ -38,10 +41,16 @@
 - SAIF activity parser — DONE
 - First-order `αCV²f` model — DONE
 - Liberty internal/leakage power table parsing — DONE
+- Conditional Liberty internal-power `when` evaluation — DONE
 - OpenSTA/OpenROAD VCD/SAIF-aware `report_power` integration — DONE
 - PDNSim IR-drop / EM hooks — DONE
 - Hierarchical SAIF scope preservation and explicit per-block power breakdown — DONE
-- Automatic netlist-derived per-block capacitance mapping — NEXT
+- Automatic netlist-derived per-block capacitance mapping — DONE
+- Structural multi-voltage power-domain crossing audit — DONE
+- Voltage-aware level-shifter and power-state-aware isolation implementation checks — DONE
+- Retention-cell implementation audit — DONE
+- Explicit supported-subset UPF command inventory with unsupported-command visibility — DONE
+- Full IEEE 1801 semantic elaboration, supply-set propagation and power-aware simulation/signoff integration — NEXT
 
 ## Phase 5 — Physical design integration — DONE
 - OpenROAD floorplan/placement/CTS/routing/RCX
@@ -70,18 +79,32 @@
 - Fault-dictionary diagnosis ranking — DONE
 - JTAG TAP/boundary-register planning + RTL — DONE
 - March C- MBIST planning + controller skeleton — DONE
-- Production EDT/X-masking, tester formats and LBIST — NEXT
-- Memory repair/BIRA/BISR and macro-qualified MBIST — NEXT
+- Deterministic PRPG/MISR LBIST planning + synthesizable shift/capture sequencer — DONE
+- Production EDT/X-masking, industrial tester formats, X-bounding and at-speed LBIST qualification — NEXT
+- Logical SRAM spare-row/spare-column BIRA/BISR planning — DONE
+- Macro-qualified MBIST and foundry-specific repair/fuse encoding — NEXT
 
 ## Phase 7 — Product layer — IN PROGRESS
 - Self-contained single-run QoR HTML dashboard — DONE
 - Multi-run QoR history SVG/HTML trend dashboard — DONE
 - Machine-readable QoR summary and CLI — DONE
-- Plugin API — NEXT
+- Plugin API — DONE
 - Run-to-run QoR comparison and JSONL history — DONE
-- Persistent run database / query service — NEXT
-- Waveform/timing-path visualization — FUTURE
-- Reproducible environment/container profiles — FUTURE
+- Persistent run database / query service — DONE
+- Timing-path SVG visualization — DONE
+- Annotated timing-waveform SVG/JSON visualization — DONE
+- Full interactive waveform viewer — FUTURE
+- Flow cache explainability / invalidation reasons — DONE
+- Run-manifest integrity verification/diff — DONE
+- Structural netlist ECO diff — DONE
+- Deterministic parallel/filterable scenario execution — DONE
+- Reproducible environment/tool profiles and drift comparison — DONE
+- Reproducibility bundle + Containerfile/profile generation — DONE
+- Unified cross-analysis closure ledger with stable issue identity — DONE
+- Project-wide auditable waiver expiry/usage/conflict tracking — DONE
+- Closure baseline diff (NEW/RESOLVED/PERSISTENT) + HTML dashboard — DONE
+- Automated container image build/publish with qualified external EDA provisioning — FUTURE
+- Cross-analysis ownership/assignment workflow and external issue-tracker synchronization — FUTURE
 
 ## Phase 8 — CDC, formal and ECO closure — IN PROGRESS
 - Structural multi-clock CDC tracing — DONE
@@ -90,6 +113,11 @@
 - Yosys bounded/inductive assertion proofs — DONE
 - QoR-driven OpenROAD incremental ECO planning/execution — DONE
 - Global-route congestion artifacts — DONE
-- CDC protocol/reconvergence/formal proof engine — NEXT
-- ECO iterative objective optimizer and automatic rollback — NEXT
-- RDC synchronized-deassertion proof and reset-tree intent model — NEXT
+- CDC protocol-intent structural audit + reconvergence analysis — DONE
+- VCD dynamic temporal audit for Gray/handshake/bundled-data behavior — DONE
+- Backend-neutral CDC/RDC formal property-pack generation from exact intent — DONE
+- Qualified execution/proof of generated temporal protocol properties with supported formal backends — NEXT
+- ECO iterative objective optimizer and automatic rollback — DONE
+- RDC reset-tree intent model and structural synchronized-deassertion evidence — DONE
+- VCD temporal reset pulse/synchronized-deassertion/dependency sequencing audit — DONE
+- Formal protocol-aware RDC proof and all-state reset-sequencing properties — NEXT

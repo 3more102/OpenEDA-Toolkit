@@ -1,0 +1,17 @@
+{
+  "name": "rdc_demo",
+  "ports": {
+    "clk": {"direction": "input", "net": "clk"},
+    "rst_n": {"direction": "input", "net": "rst_n"},
+    "data": {"direction": "input", "net": "data"},
+    "q": {"direction": "output", "net": "q_state"}
+  },
+  "cell_types": {
+    "DFFR": {"inputs": ["D", "CLK", "RESETN"], "outputs": ["Q"]}
+  },
+  "cells": [
+    {"name": "u_sync1", "type": "DFFR", "connections": {"D": "1", "CLK": "clk", "RESETN": "rst_n", "Q": "sync1_q"}},
+    {"name": "u_sync2", "type": "DFFR", "connections": {"D": "sync1_q", "CLK": "clk", "RESETN": "rst_n", "Q": "sync_rst_n"}},
+    {"name": "u_state", "type": "DFFR", "connections": {"D": "data", "CLK": "clk", "RESETN": "sync_rst_n", "Q": "q_state"}}
+  ]
+}

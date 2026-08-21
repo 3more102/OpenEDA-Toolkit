@@ -1,0 +1,21 @@
+{
+  "name": "low_power_demo",
+  "ports": {
+    "core_in": {"direction": "input", "net": "core_in"},
+    "state_d": {"direction": "input", "net": "state_d"},
+    "aon_out": {"direction": "output", "net": "aon_out"}
+  },
+  "cell_types": {
+    "BUF": {"inputs": ["A"], "outputs": ["Y"]},
+    "LS_UP": {"inputs": ["A"], "outputs": ["Y"]},
+    "ISO0": {"inputs": ["A"], "outputs": ["Y"]},
+    "RETFF": {"inputs": ["D"], "outputs": ["Q"]}
+  },
+  "cells": [
+    {"name": "u_core/src", "type": "BUF", "connections": {"A": "core_in", "Y": "n_core"}},
+    {"name": "u_ls_core_aon", "type": "LS_UP", "connections": {"A": "n_core", "Y": "n_ls"}},
+    {"name": "u_iso_core_aon", "type": "ISO0", "connections": {"A": "n_ls", "Y": "n_iso"}},
+    {"name": "u_aon/sink", "type": "BUF", "connections": {"A": "n_iso", "Y": "aon_out"}},
+    {"name": "u_core/state0", "type": "RETFF", "connections": {"D": "state_d", "Q": "state_q"}}
+  ]
+}

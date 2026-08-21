@@ -1,0 +1,13 @@
+{
+  "resets": [
+    {
+      "name": "por_n",
+      "source": {"port": "rst_n"},
+      "active": "low",
+      "async_assert": true,
+      "sync_deassert_required": true,
+      "min_sync_stages": 2,
+      "target_domains": ["core"]
+    }
+  ]
+}

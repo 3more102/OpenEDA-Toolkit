@@ -1,0 +1,15 @@
+{
+  "top_paths": [
+    {
+      "kind": "setup",
+      "endpoint": "u_capture/D",
+      "slack": 0.7,
+      "path": ["u_launch/Q", "net:data", "u_capture/D"],
+      "launch_clock": "clk",
+      "capture_clock": "clk"
+    }
+  ],
+  "arrivals": {"u_capture/D": 9.1},
+  "required": {"u_capture/D": 9.8},
+  "slack": {"u_capture/D": 0.7}
+}

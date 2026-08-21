@@ -288,6 +288,75 @@ class SPEFParasitics:
             "worst_victim":({"net":worst[0],**worst[1]} if worst else None),"nets":rows,
         }
 
+    def coupling_risk_summary(
+        self,
+        *,
+        activity: dict[str, float] | None = None,
+        top: int | None = None,
+        minimum_coupling_f: float = 0.0,
+    ) -> dict:
+        """Rank directional victim/aggressor coupling pairs for early SI triage.
+
+        The score is intentionally transparent: victim coupling fraction multiplied
+        by aggressor activity. Incremental delay uses Rvictim*Ccouple, corresponding
+        to the extra delay when moving from a quiet-aggressor Miller factor of 1 to
+        an opposite-switching factor of 2. This is screening, not signoff SI.
+        """
+        if top is not None and top <= 0:
+            raise ValueError("top must be positive")
+        if minimum_coupling_f < 0:
+            raise ValueError("minimum coupling cannot be negative")
+        act = activity or {}
+        for name, value in act.items():
+            if not 0.0 <= float(value) <= 1.0:
+                raise ValueError(f"activity for {name} must be between 0 and 1")
+
+        rows: list[dict] = []
+        for coupling in self.couplings:
+            if coupling.capacitance_f < minimum_coupling_f:
+                continue
+            for victim, aggressor in ((coupling.net_a, coupling.net_b), (coupling.net_b, coupling.net_a)):
+                vnet = self.nets.get(victim)
+                if vnet is None:
+                    continue
+                cc = coupling.capacitance_f
+                cg = vnet.ground_capacitance_f or max(0.0, vnet.capacitance_f - vnet.coupling_capacitance_f)
+                denom = cg + vnet.coupling_capacitance_f
+                fraction = 0.0 if denom <= 0 else cc / denom
+                aggressor_activity = float(act.get(aggressor, 1.0))
+                victim_activity = float(act.get(victim, 1.0))
+                incremental_delay_ns = vnet.resistance_ohm * cc * 1e9
+                risk = fraction * aggressor_activity
+                rows.append({
+                    "victim": victim,
+                    "aggressor": aggressor,
+                    "coupling_capacitance_f": cc,
+                    "victim_ground_capacitance_f": cg,
+                    "victim_total_coupling_capacitance_f": vnet.coupling_capacitance_f,
+                    "coupling_fraction": fraction,
+                    "aggressor_activity": aggressor_activity,
+                    "victim_activity": victim_activity,
+                    "worst_case_incremental_delay_ns": incremental_delay_ns,
+                    "risk_score": risk,
+                })
+        rows.sort(key=lambda row: (-row["risk_score"], -row["worst_case_incremental_delay_ns"], row["victim"], row["aggressor"]))
+        total_rows = len(rows)
+        if top is not None:
+            rows = rows[:top]
+        return {
+            "schema": "openeda-spef-coupling-risk-v1",
+            "analysis_class": "directional_coupling_screen",
+            "signoff": False,
+            "source": self.source,
+            "coupling_pairs": len(self.couplings),
+            "directional_rows_total": total_rows,
+            "rows_returned": len(rows),
+            "minimum_coupling_f": minimum_coupling_f,
+            "activity_provided": bool(activity),
+            "ranking": rows,
+            "model": "coupling-fraction x aggressor-activity ranking with R*C incremental-delay estimate; not signoff crosstalk-window analysis",
+        }
+
     def coupling_summary(self) -> dict:
         total = sum(c.capacitance_f for c in self.couplings)
         strongest = max(self.couplings, key=lambda c: c.capacitance_f, default=None)

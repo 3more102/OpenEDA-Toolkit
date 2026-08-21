@@ -1,0 +1,9 @@
+{
+  "worst_slack": -0.1,
+  "top_paths": [
+    {"kind":"setup","endpoint":"u2/D","slack":-0.1,"path":["in","u1/A","u1/Y","u2/D"]}
+  ],
+  "arrivals": {"in":0.0,"u1/A":0.1,"u1/Y":0.8,"u2/D":1.1},
+  "required": {"in":1.0,"u1/A":1.0,"u1/Y":1.0,"u2/D":1.0},
+  "slack": {"in":1.0,"u1/A":0.9,"u1/Y":0.2,"u2/D":-0.1}
+}

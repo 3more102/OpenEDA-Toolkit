@@ -1,0 +1,26 @@
+{
+  "schema": "openeda-power-intent-v1",
+  "default_domain": "PD_AON",
+  "domains": [
+    {"name": "PD_CORE", "voltage": 0.8, "elements": ["u_core/*"], "always_on": false},
+    {"name": "PD_AON", "voltage": 1.0, "elements": ["u_aon/*"], "always_on": true}
+  ],
+  "port_domains": {
+    "core_in": "PD_CORE",
+    "state_d": "PD_CORE",
+    "aon_out": "PD_AON"
+  },
+  "level_shifters": [
+    {"name": "LS_CORE_AON", "from": "PD_CORE", "to": "PD_AON", "cell_types": ["LS_UP"]}
+  ],
+  "isolation": [
+    {"name": "ISO_CORE_AON", "from": "PD_CORE", "to": "PD_AON", "cell_types": ["ISO0"], "clamp_value": 0}
+  ],
+  "retention": [
+    {"name": "RET_CORE", "domain": "PD_CORE", "elements": ["u_core/state*"], "cell_types": ["RETFF"]}
+  ],
+  "power_states": [
+    {"name": "RUN", "domains": {"PD_CORE": "ON", "PD_AON": "ON"}},
+    {"name": "CORE_OFF", "domains": {"PD_CORE": "OFF", "PD_AON": "ON"}}
+  ]
+}
