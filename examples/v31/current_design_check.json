@@ -1,0 +1,7 @@
+{
+  "schema": "openeda-design-check-v1",
+  "findings": [
+    {"severity": "WARNING", "code": "DEF_COMPONENT_MISSING", "message": "u2 still absent from DEF", "object": "u2"},
+    {"severity": "ERROR", "code": "LEF_MACRO_MISSING", "message": "SRAM64X32 has no LEF macro", "object": "SRAM64X32"}
+  ]
+}

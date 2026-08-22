@@ -1,0 +1,7 @@
+{
+  "schema": "openeda-design-check-v1",
+  "findings": [
+    {"severity": "WARNING", "code": "DEF_COMPONENT_MISSING", "message": "u2 absent from DEF", "object": "u2"},
+    {"severity": "ERROR", "code": "LIBERTY_CELL_MISSING", "message": "OLD_X1 is missing from Liberty", "object": "OLD_X1"}
+  ]
+}

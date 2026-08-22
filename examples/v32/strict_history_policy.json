@@ -1,0 +1,6 @@
+{
+  "max_open_issue_age_days": 14,
+  "max_persistent_runs": 2,
+  "max_reopen_count_per_issue": 0,
+  "max_reopened_open_errors": 0
+}

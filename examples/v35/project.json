@@ -1,0 +1,50 @@
+{
+  "name": "stageflow-v35-parallel-demo",
+  "top": "stageflow_demo",
+  "sources": [
+    "stageflow_demo.sv"
+  ],
+  "build_dir": "../../build/v35",
+  "sta": {
+    "enabled": true,
+    "netlist": "netlist.json",
+    "library": "lib.json",
+    "sdc": "constraints.sdc",
+    "clock_period": 10.0,
+    "report": "../../build/v35/sta.json"
+  },
+  "constraint_coverage": {
+    "netlist": "netlist.json",
+    "library": "lib.json",
+    "sdc": "constraints.sdc",
+    "report": "../../build/v35/coverage.json"
+  },
+  "exception_analysis": {
+    "netlist": "netlist.json",
+    "library": "lib.json",
+    "sdc": "constraints.sdc",
+    "report": "../../build/v35/exceptions.json"
+  },
+  "design_check": {
+    "netlist": "netlist.json",
+    "library": "lib.json",
+    "sdc": "constraints.sdc",
+    "report": "../../build/v35/design_check.json"
+  },
+  "cdc": {
+    "netlist": "netlist.json",
+    "library": "lib.json",
+    "sdc": "constraints.sdc",
+    "include_async_inputs": false,
+    "report": "../../build/v35/cdc.json"
+  },
+  "stageflow": {
+    "report": "../../build/v35/stageflow_report.json",
+    "jobs": 4,
+    "resource_limits": {
+      "analysis": 2,
+      "timing": 1
+    },
+    "timeline_html": "../../build/v35/timeline.html"
+  }
+}

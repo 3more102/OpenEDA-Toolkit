@@ -1,0 +1,33 @@
+{
+  "schema": "openeda-closure-triage-v1",
+  "as_of": "2026-08-01",
+  "summary": {},
+  "issues": [
+    {
+      "issue_id": "OE-TIM-001",
+      "source": "openeda-internal-sta",
+      "category": "TIMING",
+      "severity": "ERROR",
+      "code": "TIMING_NOT_MET",
+      "message": "setup slack is negative at u_pipe/q3/D",
+      "object": "u_pipe/q3/D",
+      "waived": false,
+      "owner": "timing-team",
+      "priority": "P1",
+      "change": "NEW"
+    },
+    {
+      "issue_id": "OE-DES-001",
+      "source": "openeda-design-check-v1",
+      "category": "DESIGN",
+      "severity": "WARNING",
+      "code": "DEF_COMPONENT_MISSING",
+      "message": "u_dbg is absent from DEF",
+      "object": "u_dbg",
+      "waived": false,
+      "owner": "integration-team",
+      "priority": "P2",
+      "change": "NEW"
+    }
+  ]
+}

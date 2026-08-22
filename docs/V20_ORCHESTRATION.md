@@ -49,6 +49,7 @@ When execution starts from a middle stage, dependencies outside the selected ran
 ## Tool availability
 
 A stage may declare executable names in `tool_requirements`. Missing tools produce `unavailable`; required unavailable stages fail the flow, while optional ones can be recorded without blocking unrelated work.
+The final engine report now also summarizes `blocking_failures` and `optional_failures`; optional failures remain visible but do not make the flow unsuccessful.
 
 This does not turn dry-run script generation into tool execution. External-tool status must still distinguish real execution from dry-run and unavailable states.
 
@@ -70,4 +71,6 @@ Installed Python distributions may expose additional `BackendAdapter` objects th
 
 ## Compatibility status
 
-The v1.9 `openeda flow project.json` implementation is intentionally preserved in `2.0.0a1`. The new engine is production code with direct regression coverage, but the large legacy unified flow has not yet been mechanically split into `StageSpec` runners. That migration is the next orchestration milestone.
+The legacy `openeda flow project.json` implementation remains intentionally preserved for backward compatibility. Beginning in v3.4, `openeda stageflow plan/run` compiles a first set of framework-native project sections into real `StageSpec` runners: frontend inspection, explicit-input built-in STA, constraint coverage, timing-exception analysis, design consistency, CDC, and aggregate reporting.
+
+The migration is intentionally incremental. Active project sections that are not yet migrated are listed as `deferred` in the StageFlow migration report and remain available through `openeda flow`; they are not silently treated as executed. See `docs/V34_STAGEFLOW.md`.

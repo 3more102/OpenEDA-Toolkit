@@ -1,0 +1,9 @@
+{
+  "schema": "openeda-manifest-verification-v1",
+  "status": "PASS",
+  "success": true,
+  "failed_sections": [],
+  "config": {"checked": true, "match": true},
+  "inputs": {"checked": 4, "matched": 4, "missing": [], "mismatched": [], "invalid_entries": []},
+  "artifacts": {"checked": 3, "matched": 3, "missing": [], "mismatched": [], "invalid_entries": []}
+}

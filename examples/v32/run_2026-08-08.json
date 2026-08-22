@@ -1,0 +1,34 @@
+{
+  "schema": "openeda-closure-triage-v1",
+  "as_of": "2026-08-08",
+  "summary": {},
+  "issues": [
+    {
+      "issue_id": "OE-TIM-001",
+      "source": "openeda-internal-sta",
+      "category": "TIMING",
+      "severity": "ERROR",
+      "code": "TIMING_NOT_MET",
+      "message": "setup slack is negative at u_pipe/q3/D",
+      "object": "u_pipe/q3/D",
+      "waived": false,
+      "owner": "timing-team",
+      "priority": "P1",
+      "change": "PERSISTENT"
+    },
+    {
+      "issue_id": "OE-CDC-001",
+      "source": "openeda-cdc-protocol-v1",
+      "category": "CDC",
+      "severity": "WARNING",
+      "code": "CDC_REVIEW",
+      "message": "handshake crossing requires review",
+      "object": "u_req_sync",
+      "waived": true,
+      "waiver_id": "CDC-001",
+      "owner": "cdc-team",
+      "priority": "P3",
+      "change": "NEW"
+    }
+  ]
+}

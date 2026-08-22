@@ -28,6 +28,6 @@ def test_v22_memory_repair_example_and_public_api():
     plan = report["plans"][0]
     assert plan["repaired_rows"] == [17]
     assert plan["repaired_columns"] == [9]
-    assert openeda.__version__ == "3.0.0"
+    assert openeda.__version__ == "3.5.0"
     assert callable(openeda.analyze_rdc_intent)
     assert callable(openeda.plan_memory_repair)

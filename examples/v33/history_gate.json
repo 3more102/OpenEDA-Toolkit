@@ -1,0 +1,11 @@
+{
+  "schema": "openeda-closure-history-policy-v1",
+  "schema_revision": 1,
+  "passed": true,
+  "summary": {"checks": 3, "failed_checks": 0},
+  "checks": [
+    {"check": "open_issue_age_days", "actual": 8, "limit": 30, "passed": true},
+    {"check": "persistent_runs", "actual": 2, "limit": 6, "passed": true},
+    {"check": "reopen_count_per_issue", "actual": 0, "limit": 1, "passed": true}
+  ]
+}

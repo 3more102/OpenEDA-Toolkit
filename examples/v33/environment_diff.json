@@ -1,0 +1,8 @@
+{
+  "schema": "openeda-environment-profile-diff-v1",
+  "identical": true,
+  "baseline_sha256": "example-baseline",
+  "current_sha256": "example-baseline",
+  "changes": [],
+  "tool_changes": []
+}

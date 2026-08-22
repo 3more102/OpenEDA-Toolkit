@@ -70,6 +70,11 @@ from .memory_repair import load_memory_repair_specs, plan_memory_repairs
 from .power_intent import load_power_intent, analyze_power_intent
 from .upf_subset import parse_upf_subset
 from .closure import build_closure_from_files, diff_closure_ledgers, write_closure_html
+from .closure_triage import triage_closure_from_files, load_closure_policy, evaluate_closure_policy, write_closure_triage_html
+from .closure_history import build_closure_history_from_files, load_closure_history_policy, evaluate_closure_history_policy, write_closure_history_html
+from .closure_export import export_closure_report
+from .release_readiness import build_release_readiness, load_readiness_policy, verify_release_readiness_bundle, write_release_readiness_markdown
+from .stageflow import plan_stageflow, run_stageflow
 
 
 def _print_json(obj) -> None: print(json.dumps(obj, indent=2))
@@ -851,6 +856,72 @@ def cmd_closure_diff(args):
     _maybe_write_report(result,args.output); _print_json(result)
     return 1 if args.fail_on_new_error and any((not x.get("waived")) and x.get("severity") in {"ERROR","FATAL"} for x in result["new"]) else 0
 
+def cmd_closure_triage(args):
+    result=triage_closure_from_files(args.ledger,assignments_path=args.assignments,baseline_path=args.baseline)
+    _maybe_write_report(result,args.output)
+    if args.html:
+        write_closure_triage_html(result,args.html,title=args.title)
+        result["html_path"]=str(Path(args.html))
+    _print_json(result)
+    return 1 if args.fail_on_assignment_conflict and result["summary"]["assignment_conflicts"] else 0
+
+def cmd_closure_gate(args):
+    triage=json.loads(Path(args.triage).read_text(encoding="utf-8"))
+    policy=load_closure_policy(args.policy)
+    result=evaluate_closure_policy(triage,policy)
+    _maybe_write_report(result,args.output); _print_json(result)
+    return 0 if args.report_only or result["passed"] else 1
+
+
+def cmd_closure_history(args):
+    result=build_closure_history_from_files(args.snapshots)
+    _maybe_write_report(result,args.output)
+    if args.html:
+        write_closure_history_html(result,args.html,title=args.title)
+        result["html_path"]=str(Path(args.html))
+    _print_json(result)
+    return 0
+
+def cmd_closure_history_gate(args):
+    history=json.loads(Path(args.history).read_text(encoding="utf-8"))
+    policy=load_closure_history_policy(args.policy)
+    result=evaluate_closure_history_policy(history,policy)
+    _maybe_write_report(result,args.output); _print_json(result)
+    return 0 if args.report_only or result["passed"] else 1
+
+def cmd_closure_export(args):
+    report=json.loads(Path(args.report).read_text(encoding="utf-8"))
+    result=export_closure_report(
+        report,
+        sarif_path=args.sarif,
+        junit_path=args.junit,
+        markdown_path=args.markdown,
+        failure_threshold=args.failure_threshold,
+    )
+    _maybe_write_report(result,args.output); _print_json(result)
+    return 0
+
+
+def cmd_closure_readiness(args):
+    policy=load_readiness_policy(args.policy)
+    result=build_release_readiness(
+        args.evidence,
+        artifact_paths=args.artifact or [],
+        policy=policy,
+        bundle_dir=args.bundle_dir,
+        openeda_version=__version__,
+    )
+    if args.markdown:
+        write_release_readiness_markdown(result,args.markdown)
+        result["markdown_path"]=str(Path(args.markdown))
+    _maybe_write_report(result,args.output); _print_json(result)
+    return 1 if args.fail_on_not_ready and not result["ready"] else 0
+
+def cmd_closure_readiness_verify(args):
+    result=verify_release_readiness_bundle(args.bundle_dir)
+    _maybe_write_report(result,args.output); _print_json(result)
+    return 1 if args.fail_on_error and not result["success"] else 0
+
 def cmd_formal(args):
     cfg=FormalConfig(sources=args.sources,top=args.top,out_dir=args.out_dir,sequence_depth=args.depth,timeout_seconds=args.timeout,induction=args.induction,induction_maxsteps=args.maxsteps,set_assumes=not args.no_assumes)
     result=run_formal(cfg,dry_run=args.dry_run); _print_json(result); return 0 if result.get("success",False) else 1
@@ -860,6 +931,35 @@ def cmd_eco_run(args):
     report=load_report(args.report_file); plan=plan_eco(report,setup_target=args.setup_target,hold_target=args.hold_target,max_utilization=args.max_utilization,recover_power=args.recover_power,source=args.report_file)
     cfg=OpenROADECOConfig(database=args.database,liberties=args.liberty,sdc=args.sdc,out_dir=args.out_dir,propagated_clocks=not args.no_propagated_clocks)
     result=run_openroad_eco(cfg,plan,dry_run=args.dry_run); _print_json(result); return 0 if result.get("success",False) else 1
+
+def cmd_stageflow_plan(args):
+    report=plan_stageflow(
+        args.config, resume=not args.no_resume, force=bool(args.force),
+        from_stage=args.from_stage, to_stage=args.to_stage,
+    )
+    _print_json(report)
+    return 0
+
+def cmd_stageflow_run(args):
+    limits={}
+    for item in (args.resource_limit or []):
+        if "=" not in item:
+            raise ValueError("--resource-limit must use GROUP=N")
+        group,value=item.split("=",1)
+        group=group.strip()
+        if not group:
+            raise ValueError("--resource-limit group must not be empty")
+        count=int(value)
+        if count < 1:
+            raise ValueError("--resource-limit value must be >= 1")
+        limits[group]=count
+    report=run_stageflow(
+        args.config, resume=not args.no_resume, force=bool(args.force),
+        from_stage=args.from_stage, to_stage=args.to_stage,
+        jobs=args.jobs, resource_limits=limits or None, timeline_html=args.timeline_html,
+    )
+    _print_json(report)
+    return 0 if report.get("success",False) else 1
 
 def build_parser():
     parser=argparse.ArgumentParser(prog="openeda",description="OpenEDA ASIC tool-suite controller")
@@ -977,6 +1077,16 @@ def build_parser():
     p=sub.add_parser("closure",help="build and compare a unified cross-analysis closure ledger"); cs=p.add_subparsers(dest="closure_command",required=True)
     q=cs.add_parser("build",help="normalize OpenEDA reports into stable issues with auditable project-wide waivers"); q.add_argument("reports",nargs="+"); q.add_argument("--waivers",help="JSON closure waiver database"); q.add_argument("--as-of",help="ISO date used for waiver expiry checks"); q.add_argument("--html",help="optional standalone HTML closure dashboard"); q.add_argument("--title",default="OpenEDA Closure Ledger"); q.add_argument("--fail-on-open-error",action="store_true"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_closure_build)
     q=cs.add_parser("diff",help="compare two closure ledgers as NEW/RESOLVED/PERSISTENT issues"); q.add_argument("baseline"); q.add_argument("current"); q.add_argument("--fail-on-new-error",action="store_true"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_closure_diff)
+    q=cs.add_parser("triage",help="assign closure ownership, deterministic priority, and NEW/PERSISTENT state"); q.add_argument("ledger"); q.add_argument("--assignments",help="JSON ownership/priority assignment rules"); q.add_argument("--baseline",help="optional baseline closure ledger used to classify NEW/PERSISTENT issues"); q.add_argument("--html",help="optional standalone HTML triage dashboard"); q.add_argument("--title",default="OpenEDA Closure Triage"); q.add_argument("--fail-on-assignment-conflict",action="store_true"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_closure_triage)
+    q=cs.add_parser("gate",help="evaluate a closure triage report against an auditable CI/project policy"); q.add_argument("triage"); q.add_argument("--policy",required=True,help="JSON closure policy"); q.add_argument("--report-only",action="store_true",help="always return success while still reporting failed checks"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_closure_gate)
+    q=cs.add_parser("history",help="track stable closure issues across dated snapshots with aging/reopen statistics"); q.add_argument("snapshots",nargs="+"); q.add_argument("--html",help="optional standalone closure-history dashboard"); q.add_argument("--title",default="OpenEDA Closure History"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_closure_history)
+    q=cs.add_parser("history-gate",help="apply aging/persistence/reopen policy to a closure-history report"); q.add_argument("history"); q.add_argument("--policy",required=True); q.add_argument("--report-only",action="store_true"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_closure_history_gate)
+    q=cs.add_parser("export",help="export a closure ledger/triage report to SARIF, JUnit XML and/or Markdown"); q.add_argument("report"); q.add_argument("--sarif"); q.add_argument("--junit"); q.add_argument("--markdown"); q.add_argument("--failure-threshold",default="ERROR",choices=["INFO","WARNING","ERROR","FATAL","info","warning","error","fatal"]); q.add_argument("-o","--output",help="optional JSON export manifest"); q.set_defaults(func=cmd_closure_export)
+    q=cs.add_parser("readiness",help="aggregate closure/integrity evidence into an auditable release-readiness verdict and optional evidence bundle"); q.add_argument("evidence",nargs="+",help="JSON evidence reports such as closure/history gates, manifest verification, or environment diff"); q.add_argument("--artifact",action="append",default=[],help="release artifact to hash/copy into the evidence bundle; repeatable"); q.add_argument("--policy",help="JSON release-readiness policy"); q.add_argument("--bundle-dir",help="optional output directory containing copied evidence/artifacts plus integrity manifest"); q.add_argument("--markdown",help="optional Markdown readiness summary"); q.add_argument("--fail-on-not-ready",action="store_true"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_closure_readiness)
+    q=cs.add_parser("readiness-verify",help="re-hash a release-readiness evidence bundle and detect tampering/missing files"); q.add_argument("bundle_dir"); q.add_argument("--fail-on-error",action="store_true"); q.add_argument("-o","--output"); q.set_defaults(func=cmd_closure_readiness_verify)
+    p=sub.add_parser("stageflow",help="run the v3.4 StageSpec/FlowEngine migration path for framework-native project stages"); sf=p.add_subparsers(dest="stageflow_command",required=True)
+    q=sf.add_parser("plan",help="explain StageFlow DAG/cache actions without executing stages"); q.add_argument("config"); q.add_argument("--from",dest="from_stage"); q.add_argument("--to",dest="to_stage"); q.add_argument("--force",action="store_true"); q.add_argument("--no-resume",action="store_true"); q.set_defaults(func=cmd_stageflow_plan)
+    q=sf.add_parser("run",help="execute migrated framework-native project stages through FlowEngine"); q.add_argument("config"); q.add_argument("--from",dest="from_stage"); q.add_argument("--to",dest="to_stage"); q.add_argument("--force",action="store_true"); q.add_argument("--no-resume",action="store_true"); q.add_argument("--jobs",type=int,help="parallel StageSpec workers; >1 enables the v3.5 DAG scheduler"); q.add_argument("--resource-limit",action="append",help="GROUP=N concurrency limit for a StageSpec resource group; repeatable"); q.add_argument("--timeline-html",help="write a self-contained StageFlow execution timeline HTML"); q.set_defaults(func=cmd_stageflow_run)
     p=sub.add_parser("flow",help="run complete project JSON flow"); p.add_argument("config"); p.set_defaults(func=cmd_flow)
     return parser
 

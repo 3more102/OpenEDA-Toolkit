@@ -1,0 +1,42 @@
+{
+  "name": "stageflow-v34-demo",
+  "top": "stageflow_demo",
+  "sources": ["stageflow_demo.sv"],
+  "build_dir": "../../build/v34",
+  "sta": {
+    "enabled": true,
+    "netlist": "netlist.json",
+    "library": "lib.json",
+    "sdc": "constraints.sdc",
+    "clock_period": 10.0,
+    "report": "../../build/v34/sta.json"
+  },
+  "constraint_coverage": {
+    "netlist": "netlist.json",
+    "library": "lib.json",
+    "sdc": "constraints.sdc",
+    "report": "../../build/v34/coverage.json"
+  },
+  "exception_analysis": {
+    "netlist": "netlist.json",
+    "library": "lib.json",
+    "sdc": "constraints.sdc",
+    "report": "../../build/v34/exceptions.json"
+  },
+  "design_check": {
+    "netlist": "netlist.json",
+    "library": "lib.json",
+    "sdc": "constraints.sdc",
+    "report": "../../build/v34/design_check.json"
+  },
+  "cdc": {
+    "netlist": "netlist.json",
+    "library": "lib.json",
+    "sdc": "constraints.sdc",
+    "include_async_inputs": false,
+    "report": "../../build/v34/cdc.json"
+  },
+  "stageflow": {
+    "report": "../../build/v34/stageflow_report.json"
+  }
+}

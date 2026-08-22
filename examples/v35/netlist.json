@@ -1,0 +1,14 @@
+{
+  "name": "stageflow_demo",
+  "ports": {
+    "clk": {"direction": "input", "net": "clk"},
+    "a":   {"direction": "input", "net": "a"},
+    "y":   {"direction": "output", "net": "q"}
+  },
+  "cell_types": {
+    "DFF": {"inputs": ["CLK", "D"], "outputs": ["Q"]}
+  },
+  "cells": [
+    {"name": "ff0", "type": "DFF", "connections": {"CLK": "clk", "D": "a", "Q": "q"}}
+  ]
+}

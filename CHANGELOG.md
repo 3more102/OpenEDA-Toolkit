@@ -1,5 +1,57 @@
 # Changelog
 
+## 3.5.0 — parallel StageFlow scheduling and execution telemetry
+
+- Added `FlowEngine.run_parallel()` with dependency-aware ThreadPool scheduling while preserving content-addressed cache/resume semantics.
+- Added StageSpec resource groups and configurable per-group concurrency limits so timing/analysis/backend classes can be constrained independently of global worker count.
+- Added `openeda stageflow run --jobs N --resource-limit GROUP=N` plus equivalent project JSON configuration and `Project.stageflow_run()` API parameters.
+- Added deterministic parallel fail-fast semantics: already-running independent work completes, required failures block downstream work, and blocked stages remain explicit in the report.
+- Hardened optional-stage semantics so failed/unavailable `required=false` stages remain visible but do not incorrectly block required aggregate/reporting stages.
+- Added per-stage worker/start/completion/duration telemetry, scheduler summaries and self-contained StageFlow timeline HTML generation.
+- Added default StageFlow resource groups for frontend, timing, analysis and reporting stages; scheduling metadata does not alter analysis cache identity.
+- Added v3.5 examples, documentation, CLI/Project API coverage, resource-limit tests, true concurrency tests and cache-repeat regression tests.
+
+## 3.4.0 — StageSpec project orchestration migration
+
+- Added `openeda stageflow plan/run` as the first explicit migration path from the large legacy project flow to the dependency-aware `StageSpec` / `FlowEngine` execution substrate.
+- Preserved the existing project JSON format and the legacy `openeda flow` command; StageFlow reports unsupported active sections as `deferred` rather than silently pretending they executed.
+- Migrated framework-native RTL frontend inspection, built-in STA with explicit/materialized timing inputs, constraint coverage, timing-exception analysis, cross-view design consistency, CDC, and aggregate reporting into declared StageSpec nodes.
+- Added content-addressed resume/cache behavior, deterministic downstream invalidation, output-tamper validation, `--from` / `--to` execution boundaries, `--force`, and `--no-resume` through the existing FlowEngine.
+- Added migration metadata including `supported_sections`, `deferred_sections`, `fully_migrated`, `migrated_stage_count`, and `legacy_flow_preserved`.
+- Added `Project.stageflow_plan()` and `Project.stageflow_run()` public Python APIs plus exported StageFlow compiler APIs.
+- Added a self-contained v3.4 project demonstrating seven StageFlow stages; first run executes all stages and the second unchanged run is fully cached.
+- Added GitHub Actions StageFlow smoke coverage and dedicated API/CLI/cache/invalidation/migration regressions.
+- Corrected FlowEngine final success semantics so `required=False` stages may fail or be unavailable without incorrectly failing the whole flow; reports now summarize blocking versus optional failures.
+
+## 3.3.0 — release readiness, evidence bundles, and integrity verification
+
+- Added `openeda closure readiness` to aggregate closure policy, closure-history policy, run-manifest verification, and environment-drift evidence into one auditable `READY` / `NOT_READY` verdict.
+- Added explicit release-readiness policies for required check kinds, required evidence schemas, environment identity, minimum artifact count, and optional-evidence failure behavior.
+- Added self-contained evidence bundles that copy supplied evidence/release artifacts and record SHA-256 hashes plus a deterministic bundle identity.
+- Added `openeda closure readiness-verify` to re-hash bundle contents, detect missing/tampered evidence or artifacts, and validate the deterministic bundle identity.
+- Added Markdown release-readiness summaries, public Python APIs, runnable v3.3 examples, and regression coverage.
+- Readiness reports explicitly state that SHA-256 provides integrity only: no digital signature, foundry signoff, formal proof, or external trust authority is claimed.
+
+## 3.2.0 — closure history, aging/SLA gates, and standard CI exports
+
+- Added `openeda closure history` to track stable closure issue IDs across multiple dated ledger/triage snapshots with deterministic `NEW`, `PERSISTENT`, `RESOLVED`, and `REOPENED` transitions.
+- Added first/last seen dates, current-episode age, consecutive persistence runs, reopen counts, first-resolution latency, owner/severity/priority change counts, per-run trend summaries, and a standalone HTML history/aging dashboard.
+- Added `openeda closure history-gate` with auditable aging/SLA policy limits for issue age, persistence runs, reopen counts, reopened errors, and severity/priority-specific age budgets. Snapshot cadence is explicitly documented as the temporal precision limit.
+- Added `openeda closure export` for SARIF 2.1.0, JUnit XML, and Markdown summaries. Stable OpenEDA issue IDs are preserved as SARIF partial fingerprints; waivers remain visible as accepted suppressions and JUnit skipped cases.
+- Added GitHub/CI-ready examples and a checked-in GitHub Actions regression workflow covering Python 3.10–3.13 plus v3.2 closure-history/export smoke tests.
+- Added public Python APIs and regression coverage while preserving v3.0/v3.1 ledger, waiver, assignment, and policy semantics.
+
+
+## 3.1.0 — closure ownership, priority triage, and policy gates
+
+- Added `openeda closure triage` with auditable cross-analysis ownership rules, deterministic severity/change-based priorities, optional explicit priority overrides, and baseline-aware `NEW` / `PERSISTENT` classification.
+- Added conservative assignment conflict handling: multiple matching rules leave the issue unowned and emit an explicit conflict rather than silently selecting a team.
+- Added used/unused assignment-rule audit, per-owner and per-priority workload summaries, unassigned-open/error counts, and a self-contained HTML triage dashboard.
+- Added `openeda closure gate` with machine-readable project/CI policies for open/new errors and warnings, ownership requirements, P0/P1 budgets, assignment/waiver conflicts, expired waivers and per-category open-issue limits.
+- New-issue policy gates now require baseline-aware triage rather than treating untracked issues as zero new issues.
+- Added public Python APIs, runnable v3.1 examples, and regression coverage while preserving v3.0 ledger/waiver semantics.
+
+
 ## 3.0.0 — unified cross-analysis closure platform
 
 - Added a project-wide `openeda closure build` ledger that normalizes machine findings from design consistency, CDC protocol, RDC reset intent, constraint coverage, internal STA, clock-tree, IR-network and generic OpenEDA reports into one stable issue schema.

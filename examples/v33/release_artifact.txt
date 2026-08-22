@@ -1,0 +1,2 @@
+OpenEDA v3.3 release-readiness example artifact.
+This file is intentionally simple; the command hashes/copies any supplied release artifact.

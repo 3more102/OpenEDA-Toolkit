@@ -104,7 +104,17 @@
 - Project-wide auditable waiver expiry/usage/conflict tracking — DONE
 - Closure baseline diff (NEW/RESOLVED/PERSISTENT) + HTML dashboard — DONE
 - Automated container image build/publish with qualified external EDA provisioning — FUTURE
-- Cross-analysis ownership/assignment workflow and external issue-tracker synchronization — FUTURE
+- Cross-analysis ownership/assignment workflow with auditable rules and policy gates — DONE
+- Multi-run closure history with issue aging, persistence and reopen tracking — DONE
+- Closure aging/SLA policy gates — DONE
+- SARIF 2.1.0, JUnit XML and Markdown closure exports for CI interoperability — DONE
+- Evidence-driven release-readiness verdicts with policy-required closure/history/integrity/environment checks — DONE
+- Self-contained SHA-256 release evidence bundles + tamper/missing-file verification — DONE
+- StageSpec/FlowEngine migration path for frontend, built-in STA, constraint coverage, exception audit, design check and CDC — DONE (v3.4)
+- Dependency-aware parallel StageFlow scheduler with resource-group concurrency limits and execution timeline telemetry — DONE (v3.5)
+- Remaining legacy unified-flow stages migrated to StageSpec runners — IN PROGRESS
+- Cryptographically signed release attestations with external trust roots — FUTURE
+- External issue-tracker synchronization — FUTURE
 
 ## Phase 8 — CDC, formal and ECO closure — IN PROGRESS
 - Structural multi-clock CDC tracing — DONE

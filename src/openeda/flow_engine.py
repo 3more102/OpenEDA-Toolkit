@@ -5,6 +5,9 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from threading import current_thread
+from time import perf_counter
 import json
 import shutil
 
@@ -71,6 +74,7 @@ class StageSpec:
     tool_requirements: tuple[str, ...] = ()
     required: bool = True
     cache_version: str = "1"
+    resource_group: str | None = None
 
 
 @dataclass
@@ -81,6 +85,10 @@ class StageExecution:
     cache_hit: bool = False
     result: dict[str, Any] = field(default_factory=dict)
     reason: str | None = None
+    started_utc: str | None = None
+    completed_utc: str | None = None
+    duration_ms: float | None = None
+    worker: str | None = None
 
     @property
     def success(self) -> bool:
@@ -97,6 +105,14 @@ class StageExecution:
         }
         if self.reason:
             data["reason"] = self.reason
+        if self.started_utc is not None:
+            data["started_utc"] = self.started_utc
+        if self.completed_utc is not None:
+            data["completed_utc"] = self.completed_utc
+        if self.duration_ms is not None:
+            data["duration_ms"] = self.duration_ms
+        if self.worker is not None:
+            data["worker"] = self.worker
         return data
 
 
@@ -298,6 +314,7 @@ class FlowEngine:
             row = {
                 "stage": name, "action": action, "reason": reason,
                 "cache_key": cache_key, "dependencies": list(stage.dependencies),
+                "resource_group": stage.resource_group,
             }
             if details:
                 row["details"] = details
@@ -315,6 +332,310 @@ class FlowEngine:
                 "cached": sum(row["action"] == "cached" for row in plan),
                 "outside_range": sum(row["action"] == "outside-range" for row in plan),
             },
+        }
+
+    def run_parallel(
+        self, *, resume: bool = True, force: bool = False,
+        from_stage: str | None = None, to_stage: str | None = None,
+        max_workers: int = 2, resource_limits: Mapping[str, int] | None = None,
+    ) -> dict[str, Any]:
+        """Execute independent DAG stages concurrently without changing cache semantics.
+
+        State-file writes are serialized in the scheduler thread.  Stage runners may
+        execute concurrently only after all declared dependencies are valid.  Optional
+        stage failures remain visible but do not fail the overall flow.
+        """
+        if int(max_workers) < 1:
+            raise ValueError("max_workers must be >= 1")
+        limits = {str(k): int(v) for k, v in dict(resource_limits or {}).items()}
+        if any(v < 1 for v in limits.values()):
+            raise ValueError("resource limits must be >= 1")
+        if int(max_workers) == 1:
+            report = self.run(resume=resume, force=force, from_stage=from_stage, to_stage=to_stage)
+            report["scheduler"] = {
+                "mode": "serial", "max_workers": 1, "resource_limits": limits,
+                "max_parallel_observed": 1 if report.get("stages") else 0,
+            }
+            report["timeline"] = [
+                {k: row[k] for k in ("name", "status", "started_utc", "completed_utc", "duration_ms", "worker") if k in row}
+                for row in report.get("stages", [])
+            ]
+            return report
+
+        selected = self._selection(from_stage, to_stage)
+        executions: dict[str, StageExecution] = {}
+        pending: set[str] = set(self._order)
+        running: dict[Any, tuple[str, str | None]] = {}
+        active_groups: dict[str, int] = {}
+        max_parallel_observed = 0
+        required_failure_seen = False
+
+        # Outside-range stages behave exactly like serial execution: a valid prior
+        # cache may satisfy a dependency; otherwise the stage is visibly skipped.
+        for name in list(self._order):
+            if name in selected:
+                continue
+            stage = self._stages[name]
+            cache_key, _, _ = self._cache_key(stage)
+            if self._prior_valid(stage, cache_key):
+                executions[name] = StageExecution(
+                    name, "cached", cache_key, True,
+                    dict(self._state["stages"][name].get("result", {})),
+                )
+            else:
+                executions[name] = StageExecution(
+                    name, "skipped", cache_key, False, {},
+                    "outside selected stage range",
+                )
+            pending.discard(name)
+
+        def dependency_state(name: str) -> tuple[bool, str | None]:
+            stage = self._stages[name]
+            for dep in stage.dependencies:
+                dep_exec = executions.get(dep)
+                if dep_exec is not None:
+                    dep_stage = self._stages[dep]
+                    if dep_exec.status in {"passed", "cached"}:
+                        continue
+                    if not dep_stage.required and dep_exec.status in {"failed", "unavailable"}:
+                        continue
+                    if dep_exec.status == "skipped":
+                        dep_stage = self._stages[dep]
+                        dep_key, _, _ = self._cache_key(dep_stage)
+                        if self._prior_valid(dep_stage, dep_key):
+                            continue
+                    return False, dep
+                # Dependency may still be pending/running.
+                if dep in pending or any(row[0] == dep for row in running.values()):
+                    return False, None
+                dep_stage = self._stages[dep]
+                dep_key, _, _ = self._cache_key(dep_stage)
+                if not self._prior_valid(dep_stage, dep_key):
+                    return False, dep
+            return True, None
+
+        def execute_body(
+            name: str, stage: StageSpec, cache_key: str,
+            input_hashes: Mapping[str, str | None],
+            dependency_keys: Mapping[str, str | None],
+        ) -> tuple[StageExecution, dict[str, Any]]:
+            started = _utc_now()
+            t0 = perf_counter()
+            worker = current_thread().name
+            missing_tools = [tool for tool in stage.tool_requirements if shutil.which(tool) is None]
+            if missing_tools:
+                reason = "missing required tool(s): " + ", ".join(missing_tools)
+                completed = _utc_now()
+                elapsed = (perf_counter() - t0) * 1000.0
+                execution = StageExecution(
+                    name, "unavailable", cache_key, False, {}, reason,
+                    started, completed, elapsed, worker,
+                )
+                state = {
+                    "status": "unavailable", "cache_key": cache_key, "input_sha256": dict(input_hashes),
+                    "dependency_cache_keys": dict(dependency_keys), "config_sha256": self._config_digest(stage),
+                    "cache_version": stage.cache_version, "tool_requirements": list(stage.tool_requirements),
+                    "reason": reason, "started_utc": started, "completed_utc": completed,
+                    "duration_ms": elapsed, "worker": worker,
+                }
+                return execution, state
+
+            try:
+                raw = stage.runner(self.context)
+                result = dict(raw or {})
+            except ToolUnavailableError as exc:
+                completed = _utc_now()
+                elapsed = (perf_counter() - t0) * 1000.0
+                execution = StageExecution(
+                    name, "unavailable", cache_key, False, {}, str(exc),
+                    started, completed, elapsed, worker,
+                )
+                state = {
+                    "status": "unavailable", "cache_key": cache_key, "input_sha256": dict(input_hashes),
+                    "dependency_cache_keys": dict(dependency_keys), "config_sha256": self._config_digest(stage),
+                    "cache_version": stage.cache_version, "tool_requirements": list(stage.tool_requirements),
+                    "reason": str(exc), "started_utc": started, "completed_utc": completed,
+                    "duration_ms": elapsed, "worker": worker,
+                }
+                return execution, state
+            except Exception as exc:
+                completed = _utc_now()
+                elapsed = (perf_counter() - t0) * 1000.0
+                reason = f"{type(exc).__name__}: {exc}"
+                execution = StageExecution(
+                    name, "failed", cache_key, False, {}, reason,
+                    started, completed, elapsed, worker,
+                )
+                state = {
+                    "status": "failed", "cache_key": cache_key, "input_sha256": dict(input_hashes),
+                    "dependency_cache_keys": dict(dependency_keys), "config_sha256": self._config_digest(stage),
+                    "cache_version": stage.cache_version, "tool_requirements": list(stage.tool_requirements),
+                    "reason": reason, "started_utc": started, "completed_utc": completed,
+                    "duration_ms": elapsed, "worker": worker,
+                }
+                return execution, state
+
+            output_hashes = _hash_paths(_normalize_paths(self.context, stage.outputs))
+            missing_outputs = [p for p, digest in output_hashes.items() if digest is None]
+            if missing_outputs:
+                status = "failed"
+                reason = "declared output(s) missing: " + ", ".join(missing_outputs)
+            elif result.get("success") is False:
+                status = "failed"
+                reason = result.get("reason")
+            else:
+                status = "passed"
+                reason = None
+            completed = _utc_now()
+            elapsed = (perf_counter() - t0) * 1000.0
+            execution = StageExecution(
+                name, status, cache_key, False, result, reason,
+                started, completed, elapsed, worker,
+            )
+            state = {
+                "status": status, "cache_key": cache_key, "input_sha256": dict(input_hashes),
+                "output_sha256": output_hashes, "dependency_cache_keys": dict(dependency_keys),
+                "config_sha256": self._config_digest(stage), "cache_version": stage.cache_version,
+                "tool_requirements": list(stage.tool_requirements), "result": result,
+                "started_utc": started, "completed_utc": completed,
+                "duration_ms": elapsed, "worker": worker,
+            }
+            if reason:
+                state["reason"] = reason
+            return execution, state
+
+        with ThreadPoolExecutor(max_workers=int(max_workers), thread_name_prefix="openeda-stage") as pool:
+            while pending or running:
+                made_progress = False
+
+                # Cached stages are resolved synchronously and can immediately
+                # unlock downstream stages without consuming worker slots.
+                for name in self._order:
+                    if name not in pending or name not in selected:
+                        continue
+                    ready, bad_dep = dependency_state(name)
+                    if bad_dep is not None:
+                        stage = self._stages[name]
+                        cache_key, _, _ = self._cache_key(stage)
+                        executions[name] = StageExecution(
+                            name, "blocked", cache_key, False, {},
+                            f"dependency '{bad_dep}' is not valid",
+                        )
+                        pending.remove(name)
+                        made_progress = True
+                        continue
+                    if not ready:
+                        continue
+                    stage = self._stages[name]
+                    cache_key, _, _ = self._cache_key(stage)
+                    if resume and not force and self._prior_valid(stage, cache_key):
+                        prior = self._state["stages"][name]
+                        executions[name] = StageExecution(
+                            name, "cached", cache_key, True, dict(prior.get("result", {})),
+                        )
+                        pending.remove(name)
+                        made_progress = True
+
+                # Fail-fast after a required failure: already-running independent
+                # work is allowed to finish, but no new stage is launched.
+                if required_failure_seen and not running:
+                    for name in list(pending):
+                        stage = self._stages[name]
+                        cache_key, _, _ = self._cache_key(stage)
+                        executions[name] = StageExecution(
+                            name, "blocked", cache_key, False, {},
+                            "not scheduled after required stage failure",
+                        )
+                        pending.remove(name)
+                    break
+
+                # Fill available worker slots in stable topological order while
+                # honoring per-resource-group concurrency limits.
+                if not required_failure_seen:
+                    free_slots = int(max_workers) - len(running)
+                    if free_slots > 0:
+                        for name in self._order:
+                            if free_slots <= 0:
+                                break
+                            if name not in pending or name not in selected:
+                                continue
+                            ready, bad_dep = dependency_state(name)
+                            if not ready or bad_dep is not None:
+                                continue
+                            stage = self._stages[name]
+                            group = stage.resource_group
+                            if group is not None and active_groups.get(group, 0) >= limits.get(group, int(max_workers)):
+                                continue
+                            cache_key, input_hashes, dependency_keys = self._cache_key(stage)
+                            # Cache may have become valid after an upstream completion.
+                            if resume and not force and self._prior_valid(stage, cache_key):
+                                prior = self._state["stages"][name]
+                                executions[name] = StageExecution(
+                                    name, "cached", cache_key, True, dict(prior.get("result", {})),
+                                )
+                                pending.remove(name)
+                                made_progress = True
+                                continue
+                            fut = pool.submit(execute_body, name, stage, cache_key, input_hashes, dependency_keys)
+                            running[fut] = (name, group)
+                            if group is not None:
+                                active_groups[group] = active_groups.get(group, 0) + 1
+                            pending.remove(name)
+                            free_slots -= 1
+                            made_progress = True
+                        max_parallel_observed = max(max_parallel_observed, len(running))
+
+                if running:
+                    done, _ = wait(set(running), return_when=FIRST_COMPLETED)
+                    for fut in done:
+                        name, group = running.pop(fut)
+                        if group is not None:
+                            active_groups[group] = max(0, active_groups.get(group, 1) - 1)
+                        execution, state_row = fut.result()
+                        executions[name] = execution
+                        self._state.setdefault("stages", {})[name] = state_row
+                        self._save_state()
+                        if self._stages[name].required and execution.status in {"failed", "unavailable"}:
+                            required_failure_seen = True
+                    made_progress = True
+                    continue
+
+                if pending and not made_progress:
+                    unresolved = ", ".join(name for name in self._order if name in pending)
+                    raise FlowDependencyError(f"parallel scheduler made no progress; unresolved stages: {unresolved}")
+
+        ordered = [executions[n].to_dict() for n in self._order if n in executions]
+        for row in ordered:
+            row["resource_group"] = self._stages[row["name"]].resource_group
+        blocking = [
+            x for x in ordered
+            if self._stages[x["name"]].required and x["status"] in {"failed", "unavailable", "blocked"}
+        ]
+        optional_failures = [
+            x for x in ordered
+            if not self._stages[x["name"]].required and x["status"] in {"failed", "unavailable", "blocked"}
+        ]
+        return {
+            "schema": "openeda-flow-engine-report-v1",
+            "success": len(blocking) == 0,
+            "state_path": str(self.state_path),
+            "order": self._order,
+            "stages": ordered,
+            "summary": {
+                "blocking_failures": len(blocking),
+                "optional_failures": len(optional_failures),
+                "blocked": sum(x["status"] == "blocked" for x in ordered),
+            },
+            "scheduler": {
+                "mode": "parallel",
+                "max_workers": int(max_workers),
+                "resource_limits": limits,
+                "max_parallel_observed": max_parallel_observed,
+            },
+            "timeline": [
+                {k: row[k] for k in ("name", "status", "started_utc", "completed_utc", "duration_ms", "worker") if k in row}
+                for row in ordered
+            ],
         }
 
     def run(self, *, resume: bool = True, force: bool = False, from_stage: str | None = None, to_stage: str | None = None) -> dict[str, Any]:
@@ -336,7 +657,12 @@ class FlowEngine:
                 dep_exec = executions.get(dep)
                 dep_stage = self._stages[dep]
                 dep_cache_key, _, _ = self._cache_key(dep_stage)
-                dep_ok = bool(dep_exec and dep_exec.success and dep_exec.status != "skipped") or self._prior_valid(dep_stage, dep_cache_key)
+                dep_ok = bool(
+                    dep_exec and (
+                        (dep_exec.success and dep_exec.status != "skipped")
+                        or (not dep_stage.required and dep_exec.status in {"failed", "unavailable"})
+                    )
+                ) or self._prior_valid(dep_stage, dep_cache_key)
                 if not dep_ok:
                     raise FlowDependencyError(f"stage '{name}' requires valid dependency '{dep}'")
 
@@ -416,13 +742,25 @@ class FlowEngine:
                 break
 
         ordered = [executions[n].to_dict() for n in self._order if n in executions]
-        success = all(x["success"] for x in ordered if x["status"] not in {"skipped"}) and not any(
-            x["status"] in {"failed", "unavailable"} for x in ordered if self._stages[x["name"]].required
-        )
+        for row in ordered:
+            row["resource_group"] = self._stages[row["name"]].resource_group
+        blocking = [
+            x for x in ordered
+            if self._stages[x["name"]].required and x["status"] in {"failed", "unavailable"}
+        ]
+        optional_failures = [
+            x for x in ordered
+            if not self._stages[x["name"]].required and x["status"] in {"failed", "unavailable"}
+        ]
+        success = len(blocking) == 0
         return {
             "schema": "openeda-flow-engine-report-v1",
             "success": success,
             "state_path": str(self.state_path),
             "order": self._order,
             "stages": ordered,
+            "summary": {
+                "blocking_failures": len(blocking),
+                "optional_failures": len(optional_failures),
+            },
         }

@@ -25,6 +25,6 @@ def test_v28_formal_pack_example(tmp_path: Path):
 
 
 def test_v28_public_api_and_version():
-    assert openeda.__version__=='3.0.0'
+    assert openeda.__version__=='3.5.0'
     assert callable(openeda.resolve_case_analysis)
     assert callable(openeda.generate_formal_intent_pack)

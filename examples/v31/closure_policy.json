@@ -1,0 +1,13 @@
+{
+  "max_open_errors": 1,
+  "max_open_warnings": 1,
+  "max_new_errors": 1,
+  "max_unassigned_open_errors": 0,
+  "max_assignment_conflicts": 0,
+  "max_waiver_conflicts": 0,
+  "max_expired_waivers": 0,
+  "max_p0_open": 0,
+  "max_p1_open": 1,
+  "require_owner_for_severity": ["ERROR", "FATAL"],
+  "max_open_by_category": {"DESIGN": 2}
+}

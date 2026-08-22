@@ -1,0 +1,16 @@
+{
+  "required_checks": [
+    "closure_gate",
+    "history_gate",
+    "manifest_verification"
+  ],
+  "require_environment_match": true,
+  "min_artifacts": 1,
+  "fail_on_failed_optional_checks": true,
+  "required_evidence_schemas": [
+    "openeda-closure-policy-v1",
+    "openeda-closure-history-policy-v1",
+    "openeda-manifest-verification-v1",
+    "openeda-environment-profile-diff-v1"
+  ]
+}

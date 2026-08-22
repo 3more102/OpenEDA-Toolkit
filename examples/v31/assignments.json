@@ -1,0 +1,18 @@
+{
+  "assignments": [
+    {
+      "id": "DESIGN-ERRORS",
+      "owner": "physical-team",
+      "category": "DESIGN",
+      "severity": ["ERROR", "FATAL"],
+      "priority": "P1"
+    },
+    {
+      "id": "DESIGN-WARNINGS",
+      "owner": "integration-team",
+      "category": "DESIGN",
+      "severity": "WARNING",
+      "priority": "P2"
+    }
+  ]
+}

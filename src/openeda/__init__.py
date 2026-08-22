@@ -1,4 +1,4 @@
-__version__ = "3.0.0"
+__version__ = "3.5.0"
 
 from .project import Project
 from .flow_engine import FlowContext, FlowEngine, StageSpec
@@ -22,6 +22,11 @@ from .sta import resolve_case_analysis
 from .power_intent import PowerDomain, PowerIntent, InterfaceStrategy, RetentionStrategy, PowerState, load_power_intent, analyze_power_intent
 from .upf_subset import UPFCommand, UPFInventory, parse_upf_subset
 from .closure import ClosureIssue, ClosureWaiver, extract_closure_issues, build_closure_ledger, build_closure_from_files, diff_closure_ledgers, write_closure_html
+from .closure_triage import ClosureAssignmentRule, load_closure_assignments, triage_closure_ledger, triage_closure_from_files, load_closure_policy, evaluate_closure_policy, write_closure_triage_html
+from .closure_history import build_closure_history, build_closure_history_from_files, load_closure_history_policy, evaluate_closure_history_policy, write_closure_history_html
+from .closure_export import closure_to_sarif, write_closure_sarif, write_closure_junit, write_closure_markdown, export_closure_report
+from .release_readiness import build_release_readiness, load_readiness_policy, write_release_readiness_markdown, verify_release_readiness_bundle
+from .stageflow import StageFlowCompilation, compile_stageflow_project, plan_stageflow, run_stageflow
 
 __all__ = [
     "Project",
@@ -92,5 +97,30 @@ __all__ = [
     "build_closure_from_files",
     "diff_closure_ledgers",
     "write_closure_html",
+    "ClosureAssignmentRule",
+    "load_closure_assignments",
+    "triage_closure_ledger",
+    "triage_closure_from_files",
+    "load_closure_policy",
+    "evaluate_closure_policy",
+    "write_closure_triage_html",
+    "build_closure_history",
+    "build_closure_history_from_files",
+    "load_closure_history_policy",
+    "evaluate_closure_history_policy",
+    "write_closure_history_html",
+    "closure_to_sarif",
+    "write_closure_sarif",
+    "write_closure_junit",
+    "write_closure_markdown",
+    "export_closure_report",
+    "build_release_readiness",
+    "load_readiness_policy",
+    "write_release_readiness_markdown",
+    "verify_release_readiness_bundle",
+    "StageFlowCompilation",
+    "compile_stageflow_project",
+    "plan_stageflow",
+    "run_stageflow",
     "__version__",
 ]

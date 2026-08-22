@@ -1,0 +1,12 @@
+{
+  "schema": "openeda-closure-policy-v1",
+  "schema_revision": 1,
+  "passed": true,
+  "summary": {"checks": 4, "failed_checks": 0},
+  "checks": [
+    {"check": "open_errors", "actual": 0, "limit": 0, "passed": true},
+    {"check": "new_errors", "actual": 0, "limit": 0, "passed": true},
+    {"check": "assignment_conflicts", "actual": 0, "limit": 0, "passed": true},
+    {"check": "expired_waivers", "actual": 0, "limit": 0, "passed": true}
+  ]
+}

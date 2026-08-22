@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_v30_version():
-    assert openeda.__version__ == "3.0.0"
+    assert openeda.__version__ == "3.5.0"
 
 
 def test_v30_example_current_closure_is_ready_with_visible_waiver():

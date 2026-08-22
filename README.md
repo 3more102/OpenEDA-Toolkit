@@ -1,8 +1,107 @@
 # OpenEDA Toolkit
 
-**Version 3.0.0 — unified cross-analysis closure ledger, auditable waivers, and baseline issue tracking**
+**Version 3.5.0 — parallel StageFlow scheduling and execution telemetry**
 
 OpenEDA Toolkit combines transparent built-in analysis with established open-source EDA backends to provide one project format and one CLI from RTL through physical implementation and signoff hooks.
+
+
+## v3.5 parallel StageFlow scheduling
+
+OpenEDA v3.5 adds deterministic dependency-aware parallel execution to the StageSpec/FlowEngine migration path introduced in v3.4.
+
+```bash
+openeda stageflow run examples/v35/project.json \
+  --jobs 4 \
+  --resource-limit timing=1 \
+  --resource-limit analysis=2 \
+  --timeline-html build/v35/timeline.html
+```
+
+Independent analysis stages may run concurrently after their dependencies are valid, while resource-group limits prevent oversubscription of constrained backend classes. Worker/resource policy is intentionally excluded from cache identity, so changing `--jobs` does not invalidate deterministic analysis outputs. Required failures remain blocking; optional analysis failures remain visible without preventing aggregate/reporting stages from completing.
+
+The execution report now includes scheduler metadata, per-stage worker/timing telemetry and resource groups. See `docs/V35_PARALLEL_STAGEFLOW.md`.
+
+
+## v3.4 StageFlow project orchestration
+
+OpenEDA v3.4 begins the explicit migration of the large legacy project flow onto the dependency-aware `StageSpec` / `FlowEngine` substrate while preserving the existing project JSON format and the legacy `openeda flow` command.
+
+Inspect the migrated DAG and cache decisions without running it:
+
+```bash
+openeda stageflow plan examples/v34/project.json
+```
+
+Run the migrated framework-native stages:
+
+```bash
+openeda stageflow run examples/v34/project.json
+```
+
+For projects with explicit/materialized inputs, v3.4 migrates RTL frontend inspection, built-in STA, constraint coverage, timing-exception audit, design consistency, CDC, and aggregate reporting. A second unchanged run is content-addressed and returns valid stages as `cached`. `--from`, `--to`, `--force`, and `--no-resume` expose the existing FlowEngine boundary/resume semantics.
+
+Migration reports explicitly list `supported_sections`, `deferred_sections`, `fully_migrated`, and `migrated_stage_count`; unsupported legacy sections are never silently treated as executed. See `docs/V34_STAGEFLOW.md`.
+
+
+## v3.3 release readiness and evidence bundles
+
+Aggregate closure/history policy results, provenance integrity, environment drift evidence, and release artifacts into one explicit readiness verdict:
+
+```bash
+openeda closure readiness \
+  examples/v33/closure_gate.json \
+  examples/v33/history_gate.json \
+  examples/v33/manifest_verification.json \
+  examples/v33/environment_diff.json \
+  --policy examples/v33/readiness_policy.json \
+  --artifact examples/v33/release_artifact.txt \
+  --bundle-dir build/v33/release_evidence \
+  --markdown build/v33/readiness.md \
+  -o build/v33/readiness.json \
+  --fail-on-not-ready
+```
+
+Verify the copied evidence/artifacts later:
+
+```bash
+openeda closure readiness-verify build/v33/release_evidence --fail-on-error
+```
+
+The bundle records SHA-256 hashes and a deterministic bundle identity. A `READY` verdict means the supplied OpenEDA checks satisfy the selected policy; it is not a digital signature, foundry signoff, or formal proof. See `docs/V33_RELEASE_READINESS.md`.
+
+## v3.2 closure history and CI interoperability
+
+Track stable closure issues across dated snapshots:
+
+```bash
+openeda closure history \
+  examples/v32/run_2026-08-01.json \
+  examples/v32/run_2026-08-08.json \
+  examples/v32/run_2026-08-22.json \
+  -o build/v32/history.json \
+  --html build/v32/history.html
+```
+
+The history report records `NEW`, `PERSISTENT`, `RESOLVED`, and `REOPENED` transitions plus first/last seen dates, current issue age, consecutive persistent runs, reopen counts, and current owner/priority. Dates come from each snapshot's `as_of` field, so snapshot cadence bounds temporal precision.
+
+Apply an aging/SLA gate:
+
+```bash
+openeda closure history-gate build/v32/history.json \
+  --policy examples/v32/history_policy.json \
+  -o build/v32/history_gate.json
+```
+
+Export closure results to standard CI formats:
+
+```bash
+openeda closure export examples/v32/run_2026-08-22.json \
+  --sarif build/v32/closure.sarif \
+  --junit build/v32/closure.xml \
+  --markdown build/v32/closure.md
+```
+
+SARIF uses stable OpenEDA issue IDs as partial fingerprints. Waived issues remain visible as accepted suppressions; JUnit represents them as skipped rather than deleting them.
 
 ## End-to-end capabilities
 
@@ -36,6 +135,30 @@ OpenEDA Toolkit combines transparent built-in analysis with established open-sou
 - SPEF coupling-based SI delay windows plus conservative lumped capacitive noise screening, both explicitly marked analytical/non-signoff
 - Dry-run script generation for backend flows
 
+
+
+## v3.1 closure ownership, triage, and policy gates
+
+Build baseline/current closure ledgers, assign responsibility, classify current issues as NEW/PERSISTENT, and render a triage dashboard:
+
+```bash
+openeda closure build examples/v31/baseline_design_check.json -o build/v31/baseline.json
+openeda closure build examples/v31/current_design_check.json -o build/v31/current.json
+openeda closure triage build/v31/current.json \
+  --assignments examples/v31/assignments.json \
+  --baseline build/v31/baseline.json \
+  --html build/v31/triage.html -o build/v31/triage.json
+```
+
+Apply an explicit project/CI closure policy:
+
+```bash
+openeda closure gate build/v31/triage.json \
+  --policy examples/v31/closure_policy.json \
+  -o build/v31/gate.json
+```
+
+Assignment overlaps are reported as conflicts rather than silently selecting an owner. Policy gates can limit open/new errors and warnings, unassigned errors, P0/P1 counts, assignment/waiver conflicts, expired waivers, and per-category issue budgets. NEW-issue policy checks require baseline-aware triage. Assignment and policy do not waive findings or change the signoff authority of the underlying analyzer. See `docs/V31_CLOSURE_TRIAGE.md`.
 
 
 ## v3.0 unified closure ledger

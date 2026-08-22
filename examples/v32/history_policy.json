@@ -1,0 +1,15 @@
+{
+  "max_open_issue_age_days": 30,
+  "max_persistent_runs": 4,
+  "max_reopen_count_per_issue": 1,
+  "max_reopened_open_errors": 0,
+  "max_open_age_days_by_severity": {
+    "ERROR": 30,
+    "WARNING": 14
+  },
+  "max_open_age_days_by_priority": {
+    "P0": 3,
+    "P1": 30,
+    "P2": 14
+  }
+}
