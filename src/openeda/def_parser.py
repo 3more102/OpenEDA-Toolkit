@@ -57,6 +57,27 @@ def _tokens(block: str) -> str:
     return re.sub(r"\s+", " ", block.strip())
 
 
+# DEF 5.8 lists pin tuples before options; VPIN and routing options contain
+# coordinate tuples with the same basic shape. SUBNET has its own pin list.
+_PIN_TUPLE = re.compile(r"\s*\(\s*([^\s()]+)\s+([^\s()]+)(?:\s+\+\s+SYNTHESIZED)?\s*\)", re.I)
+_SUBNET_OPTION = re.compile(r'"(?:\\.|[^"\\])*"|(?P<subnet>\+\s+SUBNET\s+[^\s()]+)', re.I)
+
+
+def _connections(rest: str) -> list[tuple[str, str]]:
+    result = []
+
+    def read_pin_list(start: int) -> None:
+        while (pin := _PIN_TUPLE.match(rest, start)) is not None:
+            result.append((pin.group(1), pin.group(2)))
+            start = pin.end()
+
+    read_pin_list(0)
+    for option in _SUBNET_OPTION.finditer(rest):
+        if option.group("subnet") is not None:
+            read_pin_list(option.end())
+    return result
+
+
 def parse_def(path: str | Path) -> DEFDatabase:
     p = Path(path)
     text = p.read_text(encoding="utf-8", errors="replace")
@@ -84,12 +105,10 @@ def parse_def(path: str | Path) -> DEFDatabase:
             if dm: pin.direction=dm.group(1).upper()
             if pm: pin.x,pin.y=int(pm.group(1)),int(pm.group(2))
             db.pins[name]=pin
-    sec = re.search(r"NETS\s+\d+\s*;(.*?)END\s+NETS", text, re.I|re.S)
-    if sec:
+    for sec in re.finditer(r"(?<!\S)NETS\s+\d+\s*;(.*?)\bEND\s+NETS\b", text, re.I | re.S):
         for m in re.finditer(r"-\s+(\S+)(.*?);", sec.group(1), re.S):
-            net=DEFNet(m.group(1)); rest=m.group(2)
-            net.connections=[(a,b) for a,b in re.findall(r"\(\s*(\S+)\s+(\S+)\s*\)",rest)]
-            db.nets[net.name]=net
+            net = db.nets.setdefault(m.group(1), DEFNet(m.group(1)))
+            net.connections.extend(_connections(m.group(2)))
     sm=re.search(r"SPECIALNETS\s+(\d+)\s*;",text,re.I); vm=re.search(r"VIAS\s+(\d+)\s*;",text,re.I)
     if sm: db.specialnets=int(sm.group(1))
     if vm: db.vias=int(vm.group(1))
