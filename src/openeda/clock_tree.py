@@ -82,25 +82,26 @@ def analyze_clock_tree(
     for value in children.values():
         value.sort()
 
-    memo: dict[str, tuple[float, int, list[str]]] = {}
-    visiting: set[str] = set()
+    memo: dict[str, tuple[float, int]] = {spec.source: (source.delay_ns, 0)}
 
-    def walk(name: str) -> tuple[float, int, list[str]]:
-        if name in memo:
-            return memo[name]
-        if name in visiting:
-            raise ValueError(f"clock-tree cycle detected at {name}")
-        visiting.add(name)
-        node = by_name[name]
-        if name == spec.source:
-            result = (node.delay_ns, 0, [name])
-        else:
-            assert node.parent is not None
-            parent_latency, parent_depth, parent_path = walk(node.parent)
-            result = (parent_latency + node.delay_ns, parent_depth + 1, parent_path + [name])
-        visiting.remove(name)
-        memo[name] = result
-        return result
+    def walk(name: str) -> tuple[float, int]:
+        pending = []
+        visiting = set()
+        cursor = name
+        while cursor not in memo:
+            if cursor in visiting:
+                raise ValueError(f"clock-tree cycle detected at {cursor}")
+            visiting.add(cursor)
+            pending.append(cursor)
+            parent = by_name[cursor].parent
+            assert parent is not None
+            cursor = parent
+        latency, depth = memo[cursor]
+        for child in reversed(pending):
+            latency += by_name[child].delay_ns
+            depth += 1
+            memo[child] = latency, depth
+        return memo[name]
 
     # Force validation of every node, including disconnected cycles that are not sinks.
     for name in sorted(by_name):
@@ -114,7 +115,13 @@ def analyze_clock_tree(
 
     sink_rows = []
     for node in sorted(sinks, key=lambda n: n.name):
-        latency, depth, path = walk(node.name)
+        latency, depth = walk(node.name)
+        path = [node.name]
+        while path[-1] != spec.source:
+            parent = by_name[path[-1]].parent
+            assert parent is not None
+            path.append(parent)
+        path.reverse()
         sink_rows.append({"sink": node.name, "latency_ns": latency, "depth": depth, "path": path})
 
     latencies = [row["latency_ns"] for row in sink_rows]
