@@ -113,6 +113,7 @@ def parse_saif_activity(path: str | Path, *, clock_frequency_hz: float | None = 
         path_name = f"{parent}/{name}" if parent else name
         local_toggles = 0
         local_signals = 0
+        counted_signals = 0
         children = []
         for child in node[2:]:
             if not isinstance(child, list) or not child:
@@ -125,7 +126,9 @@ def parse_saif_activity(path: str | Path, *, clock_frequency_hz: float | None = 
                     local_signals += 1
                     for metric in entry[1:]:
                         if isinstance(metric, list) and metric and str(metric[0]).upper() == "TC" and len(metric) >= 2:
-                            local_toggles += int(float(metric[1])); break
+                            local_toggles += int(float(metric[1]))
+                            counted_signals += 1
+                            break
             elif head == "INSTANCE":
                 children.append(child)
         local_density = local_toggles / duration if duration > 0 else 0.0
@@ -133,6 +136,7 @@ def parse_saif_activity(path: str | Path, *, clock_frequency_hz: float | None = 
         scopes[path_name] = {
             "toggles": local_toggles,
             "signals": local_signals,
+            "counted_signals": counted_signals,
             "transition_density_hz": local_density,
             "average_activity_factor": local_alpha,
         }
@@ -254,9 +258,17 @@ def estimate_hierarchical_power(
     for scope, cap in sorted(capacitance_by_scope_f.items()):
         if cap < 0:
             raise ValueError(f"negative effective capacitance for scope {scope}")
-        alpha = float(scopes.get(scope, {}).get("average_activity_factor", 0.0))
-        if alpha <= 0:
-            alpha = default_activity_factor
+        measured = scopes.get(scope, {})
+        signals = measured.get("signals", 0)
+        if (signals > 0 and measured.get("counted_signals") == signals
+                and activity.duration_seconds > 0 and frequency_hz > 0):
+            # Normalize complete counters at the estimator's frequency.
+            # An observed zero is evidence, unlike a missing counter.
+            alpha = measured["toggles"] / (activity.duration_seconds * frequency_hz * signals)
+        else:
+            alpha = float(measured.get("average_activity_factor", 0.0))
+            if alpha <= 0:
+                alpha = default_activity_factor
         static = float(static_power_by_scope_w.get(scope, 0.0))
         estimate = estimate_dynamic_power(
             voltage=voltage, frequency_hz=frequency_hz, effective_capacitance_f=float(cap),
