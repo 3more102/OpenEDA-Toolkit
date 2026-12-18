@@ -26,7 +26,13 @@ def analyze_floorplan(def_db: DEFDatabase, lef_db: LEFDatabase | None = None) ->
     edge_pins=0
     for p in def_db.pins.values():
         if p.x is None or p.y is None: continue
-        if min(abs(p.x-x1),abs(p.x-x2),abs(p.y-y1),abs(p.y-y2)) <= edge_margin: edge_pins += 1
+        closest_x = min(max(p.x, x1), x2)
+        closest_y = min(max(p.y, y1), y2)
+        distance = min(hypot(p.x - ex, p.y - ey) for ex, ey in (
+            (x1, closest_y), (x2, closest_y), (closest_x, y1), (closest_x, y2)
+        ))
+        if distance <= edge_margin:
+            edge_pins += 1
     perimeter=2*(die_w+die_h)
     return {
         "schema":"openeda-floorplan-analysis-v1",
