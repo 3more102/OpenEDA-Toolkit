@@ -105,3 +105,17 @@ def test_physical_analytics_hpwl_utilization_congestion(tmp_path):
 def test_congestion_grid_rejects_bad_dimensions(tmp_path):
     _,dp=write_files(tmp_path); d=parse_def(dp)
     with pytest.raises(ValueError): estimate_congestion(d,grid_x=0,grid_y=4)
+
+
+@pytest.mark.parametrize("orientation", ["E", "W", "FE", "FW", "N", "S", "FN", "FS"])
+def test_placement_overlap_uses_oriented_macro_footprint(tmp_path, orientation):
+    # The 1x2 macro becomes 2x1 for quarter turns. A neighbor 1.5um
+    # east then overlaps only the quarter-turned macro.
+    lp = tmp_path / "tech.lef"
+    lp.write_text(LEF)
+    dp = tmp_path / "chip.def"
+    dp.write_text(DEF.replace("1000 1000 ) N", f"1000 1000 ) {orientation}", 1)
+                     .replace("5000 5000 ) N", "2500 1000 ) N", 1))
+    result = placement_qor(parse_def(dp), parse_lef(lp))
+    expected = [("U1", "U2")] if orientation in {"E", "W", "FE", "FW"} else []
+    assert result["overlap_pairs"] == expected
