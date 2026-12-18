@@ -61,7 +61,11 @@ def placement_qor(def_db: DEFDatabase, lef_db: LEFDatabase | None = None) -> dic
             if c.x is None or c.y is None: continue
             m=lef_db.macros.get(c.macro)
             if not m or m.width is None or m.height is None: continue
-            xx,yy=c.x/scale,c.y/scale; boxes.append((name,xx,yy,xx+m.width,yy+m.height))
+            width, height = m.width, m.height
+            if (c.orient or "").upper() in {"E", "W", "FE", "FW"}:
+                width, height = height, width
+            xx, yy = c.x / scale, c.y / scale
+            boxes.append((name, xx, yy, xx + width, yy + height))
         for i,a in enumerate(boxes):
             for b in boxes[i+1:]:
                 if max(a[1],b[1]) < min(a[3],b[3]) and max(a[2],b[2]) < min(a[4],b[4]): overlap_pairs.append((a[0],b[0]))
