@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import json
+import math
 
 
 @dataclass(frozen=True)
@@ -71,10 +72,11 @@ def _solve_linear(a: list[list[float]], b: list[float]) -> list[float]:
 
 
 def analyze_ir_network(spec: IRNetworkSpec, *, max_drop_percent: float | None = None) -> dict:
-    if spec.nominal_voltage_v <= 0:
-        raise ValueError("nominal voltage must be positive")
-    if max_drop_percent is not None and max_drop_percent < 0:
-        raise ValueError("max drop percent must be non-negative")
+    if not math.isfinite(spec.nominal_voltage_v) or spec.nominal_voltage_v <= 0:
+        raise ValueError("nominal voltage must be finite and positive")
+    if max_drop_percent is not None and (
+            not math.isfinite(max_drop_percent) or max_drop_percent < 0):
+        raise ValueError("max drop percent must be finite and non-negative")
     if not spec.nodes:
         raise ValueError("IR network must contain nodes")
     if not spec.resistors:
@@ -84,8 +86,10 @@ def analyze_ir_network(spec: IRNetworkSpec, *, max_drop_percent: float | None = 
     for node in spec.nodes:
         if node.name in by_name:
             raise ValueError(f"duplicate IR node: {node.name}")
-        if node.current_a < 0:
-            raise ValueError(f"current draw must be non-negative for {node.name}")
+        if not math.isfinite(node.current_a) or node.current_a < 0:
+            raise ValueError(f"current draw must be finite and non-negative for {node.name}")
+        if node.fixed_voltage_v is not None and not math.isfinite(node.fixed_voltage_v):
+            raise ValueError(f"fixed voltage must be finite for {node.name}")
         by_name[node.name] = node
     fixed = {name: node.fixed_voltage_v for name, node in by_name.items() if node.fixed_voltage_v is not None}
     if not fixed:
@@ -93,8 +97,8 @@ def analyze_ir_network(spec: IRNetworkSpec, *, max_drop_percent: float | None = 
 
     adjacency: dict[str, list[tuple[str, float]]] = {name: [] for name in by_name}
     for r in spec.resistors:
-        if r.resistance_ohm <= 0:
-            raise ValueError(f"resistance must be positive between {r.a} and {r.b}")
+        if not math.isfinite(r.resistance_ohm) or r.resistance_ohm <= 0:
+            raise ValueError(f"resistance must be finite and positive between {r.a} and {r.b}")
         if r.a not in by_name or r.b not in by_name:
             raise ValueError(f"unknown resistor endpoint: {r.a}-{r.b}")
         if r.a == r.b:
