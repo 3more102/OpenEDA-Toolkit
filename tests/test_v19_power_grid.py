@@ -30,3 +30,11 @@ def test_em_screen_ranks_and_detects_violation():
 
 def test_em_rejects_bad_geometry():
     with pytest.raises(ValueError): screen_em([{'net':'x','current_a':1,'width_um':0,'thickness_um':1,'limit_a_per_um2':1}])
+
+
+@pytest.mark.parametrize('key', ('current_a', 'width_um', 'thickness_um', 'limit_a_per_um2'))
+def test_em_rejects_nonfinite_inputs(key):
+    item = {'net': 'x', 'current_a': .2, 'width_um': 1., 'thickness_um': 1., 'limit_a_per_um2': 1.}
+    item[key] = float('nan')
+    with pytest.raises(ValueError, match='nonfinite EM input'):
+        screen_em([item])

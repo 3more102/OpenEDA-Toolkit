@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, asdict
 from pathlib import Path
+from math import isfinite
 import json
 
 
@@ -78,6 +79,8 @@ def screen_em(nets: list[dict]) -> dict:
     findings=[]
     for item in nets:
         name=str(item.get("net","<unnamed>")); current=float(item["current_a"]); width=float(item["width_um"]); thickness=float(item["thickness_um"]); limit=float(item["limit_a_per_um2"])
+        if not all(isfinite(x) for x in (current, width, thickness, limit)):
+            raise ValueError(f"nonfinite EM input for {name}")
         if width <= 0 or thickness <= 0 or limit <= 0:
             raise ValueError(f"invalid EM geometry/limit for {name}")
         density=abs(current)/(width*thickness); margin=limit-density
