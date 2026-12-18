@@ -67,8 +67,10 @@ def build_timing_waveform(
     if required is None and arrival is not None and slack is not None:
         required = arrival + slack if kind != "hold" else arrival - slack
 
-    if capture_edge_ns is None:
-        capture_edge_ns = launch_edge_ns + clock_period_ns if clock_period_ns is not None else None
+    if capture_edge_ns is None and clock_period_ns is not None:
+        # Default for a single clock: setup uses the next edge; hold uses
+        # the same edge. Shifted clocks can supply an explicit capture edge.
+        capture_edge_ns = launch_edge_ns if kind == "hold" else launch_edge_ns + clock_period_ns
     if required is None and capture_edge_ns is not None:
         if kind == "hold":
             required = capture_edge_ns + hold_ns + uncertainty_ns
