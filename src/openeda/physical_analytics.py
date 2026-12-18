@@ -8,10 +8,17 @@ from .def_parser import DEFDatabase, parse_def
 from .lef import LEFDatabase, parse_lef
 
 
-def analyze_floorplan(def_db: DEFDatabase, lef_db: LEFDatabase | None = None) -> dict:
+def _rectangular_die(def_db: DEFDatabase) -> tuple[int, int, int, int]:
     if def_db.diearea is None:
         raise ValueError("DEF has no DIEAREA")
-    x1,y1,x2,y2=def_db.diearea; scale=float(def_db.units_per_micron)
+    x1, y1, x2, y2 = def_db.diearea
+    if x2 <= x1 or y2 <= y1:
+        raise ValueError("DEF DIEAREA must have positive width and height")
+    return x1, y1, x2, y2
+
+
+def analyze_floorplan(def_db: DEFDatabase, lef_db: LEFDatabase | None = None) -> dict:
+    x1,y1,x2,y2=_rectangular_die(def_db); scale=float(def_db.units_per_micron)
     die_w=(x2-x1)/scale; die_h=(y2-y1)/scale; die_area=die_w*die_h
     placed=[c for c in def_db.components.values() if c.x is not None and c.y is not None]
     macro_area=0.0; unknown=[]
@@ -69,9 +76,8 @@ def placement_qor(def_db: DEFDatabase, lef_db: LEFDatabase | None = None) -> dic
 
 
 def estimate_congestion(def_db: DEFDatabase, *, grid_x: int = 10, grid_y: int = 10) -> dict:
-    if def_db.diearea is None: raise ValueError("DEF has no DIEAREA")
     if grid_x <= 0 or grid_y <= 0: raise ValueError("grid dimensions must be positive")
-    x1,y1,x2,y2=def_db.diearea; sx=(x2-x1)/grid_x; sy=(y2-y1)/grid_y
+    x1,y1,x2,y2=_rectangular_die(def_db); sx=(x2-x1)/grid_x; sy=(y2-y1)/grid_y
     demand=[[0.0 for _ in range(grid_x)] for _ in range(grid_y)]
     coords={name:(c.x,c.y) for name,c in def_db.components.items() if c.x is not None and c.y is not None}
     pcoords={name:(p.x,p.y) for name,p in def_db.pins.items() if p.x is not None and p.y is not None}
