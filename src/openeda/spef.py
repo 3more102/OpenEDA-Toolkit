@@ -23,13 +23,13 @@ def _clean_name(name: str) -> str:
     return name.strip().replace("\\/", "/").replace("\\[", "[").replace("\\]", "]")
 
 
-def _base_net(node: str) -> str:
+def _base_net(node: str, delimiter: str = ":") -> str:
     """Best-effort conversion of a SPEF node (net:pin) to its owning net name."""
     name = _clean_name(node)
     # SPEF internal nodes are commonly encoded as <net>:<index>.  Preserve
     # hierarchical ':' names when the suffix is not a decimal node index.
-    if ":" in name:
-        head, tail = name.rsplit(":", 1)
+    if delimiter in name:
+        head, tail = name.rsplit(delimiter, 1)
         if tail.isdigit():
             return head
     return name
@@ -86,6 +86,7 @@ class SPEFParasitics:
         c_scale = 1e-12
         r_scale = 1.0
         t_scale = 1e-9
+        delimiter = ":"
         name_map: dict[str, str] = {}
         in_name_map = False
         for raw in lines:
@@ -98,6 +99,8 @@ class SPEFParasitics:
                 parts = line.split(); r_scale = _unit_scale(parts[1], parts[2])
             elif line.startswith("*T_UNIT"):
                 parts = line.split(); t_scale = _unit_scale(parts[1], parts[2])
+            elif re.match(r"^\*DELIMITER\s+\S+$", line):
+                delimiter = line.split()[1]
             elif line == "*NAME_MAP":
                 in_name_map = True
             elif in_name_map and re.match(r"^\*\d+\s+", line):
@@ -107,6 +110,13 @@ class SPEFParasitics:
 
         def resolve(name: str) -> str:
             return name_map.get(name, _clean_name(name))
+
+        def resolve_net(node: str) -> str:
+            # Strip the internal-node suffix before expanding the owning net's
+            # alias, so a separator inside a mapped name is never reinterpreted.
+            if node in name_map:
+                return name_map[node]
+            return resolve(_base_net(node, delimiter))
 
         raw_nets: dict[str, dict[str, float]] = {}
         coupling_map: dict[tuple[str, str], float] = {}
@@ -139,11 +149,9 @@ class SPEFParasitics:
                         if len(cols) == 3:
                             ground_cap += float(cols[-1]) * c_scale
                         elif len(cols) >= 4:
-                            node_a = resolve(cols[-3])
-                            node_b = resolve(cols[-2])
                             cap = float(cols[-1]) * c_scale
-                            net_a = _base_net(node_a)
-                            net_b = _base_net(node_b)
+                            net_a = resolve_net(cols[-3])
+                            net_b = resolve_net(cols[-2])
                             if net_a != net_b:
                                 coupling_cap += cap
                                 key = tuple(sorted((net_a, net_b)))
