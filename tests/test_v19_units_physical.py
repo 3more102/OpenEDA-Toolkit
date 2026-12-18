@@ -105,3 +105,50 @@ def test_physical_analytics_hpwl_utilization_congestion(tmp_path):
 def test_congestion_grid_rejects_bad_dimensions(tmp_path):
     _,dp=write_files(tmp_path); d=parse_def(dp)
     with pytest.raises(ValueError): estimate_congestion(d,grid_x=0,grid_y=4)
+
+
+def test_lef_geometry_in_vias_and_viarules_does_not_redefine_routing_layers(tmp_path):
+    source = tmp_path / "vias.lef"
+    source.write_text("""
+VERSION 5.8 ;
+LAYER M1
+  TYPE ROUTING ;
+  DIRECTION HORIZONTAL ;
+  PITCH 0.28 ;
+  WIDTH 0.14 ;
+END M1
+LAYER V1
+  TYPE CUT ;
+END V1
+LAYER M2
+  TYPE ROUTING ;
+  DIRECTION VERTICAL ;
+  PITCH 0.32 ;
+  WIDTH 0.16 ;
+END M2
+VIA Via12 DEFAULT
+  LAYER M1 ;
+    RECT -0.07 -0.07 0.07 0.07 ;
+  LAYER V1 ;
+    RECT -0.03 -0.03 0.03 0.03 ;
+  LAYER M2 ;
+    RECT -0.08 -0.08 0.08 0.08 ;
+END Via12
+VIARULE Rule12 GENERATE
+  LAYER M1 ;
+    ENCLOSURE 0.02 0.02 ;
+  LAYER M2 ;
+    ENCLOSURE 0.02 0.02 ;
+  LAYER V1 ;
+    RECT -0.03 -0.03 0.03 0.03 ;
+    SPACING 0.1 BY 0.1 ;
+END Rule12
+END LIBRARY
+""")
+    db = parse_lef(source)
+    assert set(db.layers) == {"M1", "V1", "M2"}
+    assert db.summary()["routing_layers"] == 2
+    assert db.layers["M1"].direction == "HORIZONTAL"
+    assert db.layers["M1"].pitch == pytest.approx(0.28)
+    assert db.layers["V1"].layer_type == "CUT"
+    assert db.layers["M2"].width == pytest.approx(0.16)
