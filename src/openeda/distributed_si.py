@@ -233,12 +233,21 @@ def simulate_crosstalk_transient(
     for step in range(1, steps + 1):
         t_ns = min(duration_ns, step * timestep_ns)
         prev_t_ns = (step - 1) * timestep_ns
+        if t_ns <= prev_t_ns:
+            break
+        step_dt = dt
+        step_matrix = a
+        if t_ns < step * timestep_ns:
+            step_dt = (t_ns - prev_t_ns) * 1e-9
+            step_matrix = [row[:] for row in g]
+            for i in range(n):
+                step_matrix[i][i] += cdiag[i] / step_dt
         va_prev = aggressor_step_v * min(1.0, prev_t_ns / aggressor_rise_ns)
         va_new = aggressor_step_v * min(1.0, t_ns / aggressor_rise_ns)
         dva = va_new - va_prev
-        rhs = [(cdiag[i] / dt) * volt[i] + (coupling_by_node[i] / dt) * dva for i in range(n)]
+        rhs = [(cdiag[i] / step_dt) * volt[i] + (coupling_by_node[i] / step_dt) * dva for i in range(n)]
         rhs[idx[driver_node]] += gd * victim_dc_v
-        volt = _solve_linear(a, rhs)
+        volt = _solve_linear(step_matrix, rhs)
         recv = volt[idx[receiver_node]]
         samples.append({"time_ns": round(t_ns, 12), "receiver_voltage_v": recv, "aggressor_voltage_v": va_new})
         if abs(recv - victim_dc_v) > peak_abs:
