@@ -90,7 +90,9 @@ def parse_lef(path: str | Path) -> LEFDatabase:
                 last = next(reversed(db.sites))
                 if db.sites[last] == (0.0, 0.0):
                     db.sites[last] = (float(m.group(1)), float(m.group(2))); continue
-        m = re.match(r"LAYER\s+(\S+)", line, re.I)
+        # VIA and VIARULE geometry references end in a semicolon;
+        # only the top-level technology layer header is a declaration.
+        m = re.fullmatch(r"LAYER\s+([^\s;]+)", line.partition("#")[0].rstrip(), re.I)
         if m and current_macro is None:
             current_layer = LEFLayer(m.group(1)); db.layers[current_layer.name] = current_layer; continue
         if current_layer:
