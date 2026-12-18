@@ -36,3 +36,19 @@ def test_ir_network_loader_and_disconnect(tmp_path):
     assert analyze_ir_network(load_ir_network_spec(p))['node_count'] == 2
     bad=IRNetworkSpec(1.0,(IRNode('VDD',fixed_voltage_v=1.0),IRNode('x',current_a=0.1),IRNode('y')), (IRResistor('x','y',1.0),))
     with pytest.raises(ValueError): analyze_ir_network(bad)
+
+
+@pytest.mark.parametrize('resistance', (1., 1e16, 1e18))
+def test_ir_ladder_is_invariant_under_proportional_scaling(resistance):
+    spec = IRNetworkSpec(1., (
+        IRNode('src', fixed_voltage_v=1.),
+        IRNode('a', .1 / resistance),
+        IRNode('b', .2 / resistance),
+    ), (
+        IRResistor('src', 'a', resistance),
+        IRResistor('a', 'b', resistance),
+    ))
+    result = analyze_ir_network(spec, max_drop_percent=40)
+    voltages = {row['node']: row['voltage_v'] for row in result['nodes']}
+    assert voltages == pytest.approx({'src': 1., 'a': .7, 'b': .5})
+    assert result['violations'] == ['b']

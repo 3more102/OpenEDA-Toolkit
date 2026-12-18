@@ -49,6 +49,14 @@ def _solve_linear(a: list[list[float]], b: list[float]) -> list[float]:
     if len(a) != n or any(len(row) != n for row in a):
         raise ValueError("invalid linear-system dimensions")
     aug = [list(map(float, a[i])) + [float(b[i])] for i in range(n)]
+    # Normalize the coefficient rows to make the pivot tolerance independent
+    # of a common change in conductance units or magnitude.
+    for row in aug:
+        scale = max(map(abs, row[:n]), default=0.0)
+        if scale == 0.0:
+            raise ValueError("IR network is singular or contains floating/disconnected nodes")
+        for j in range(n + 1):
+            row[j] /= scale
     eps = 1e-15
     for col in range(n):
         pivot = max(range(col, n), key=lambda r: abs(aug[r][col]))
