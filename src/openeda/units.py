@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import re
 
 
@@ -47,6 +48,16 @@ def available_units() -> list[str]:
     return sorted(_UNITS)
 
 
+def _finite(value: float) -> float:
+    try:
+        numeric = float(value)
+    except OverflowError as exc:
+        raise UnitError("quantity must be finite") from exc
+    if not math.isfinite(numeric):
+        raise UnitError("quantity must be finite")
+    return numeric
+
+
 def convert(value: float, from_unit: str, to_unit: str) -> float:
     if from_unit not in _UNITS:
         raise UnitError(f"unknown unit: {from_unit}")
@@ -55,14 +66,17 @@ def convert(value: float, from_unit: str, to_unit: str) -> float:
     src, dst = _UNITS[from_unit], _UNITS[to_unit]
     if src.dimension != dst.dimension:
         raise UnitError(f"incompatible units: {from_unit} ({src.dimension}) -> {to_unit} ({dst.dimension})")
-    return float(value) * src.scale_to_si / dst.scale_to_si
+    numeric = _finite(value)
+    # Convert directly between units. An SI intermediate can overflow or
+    # underflow even when the final answer is representable.
+    return _finite(numeric * (src.scale_to_si / dst.scale_to_si))
 
 
 def parse_quantity(text: str, *, to_unit: str | None = None) -> tuple[float, str] | float:
     m = _QUANTITY_RE.match(text)
     if not m:
         raise UnitError(f"invalid quantity: {text!r}")
-    value, unit = float(m.group(1)), m.group(2)
+    value, unit = _finite(m.group(1)), m.group(2)
     if unit not in _UNITS:
         raise UnitError(f"unknown unit: {unit}")
     if to_unit is None:
