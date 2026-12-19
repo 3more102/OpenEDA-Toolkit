@@ -1,0 +1,38 @@
+$comment Synthetic example: reset held for 12 ns, two rising edges to synchronized release, then dependent release on a clock edge. $end
+$timescale 1ns $end
+$scope module top $end
+$var wire 1 ! clk $end
+$var wire 1 " rst_n $end
+$var wire 1 # rst_sync_n $end
+$var wire 1 % core_rst_n $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+0"
+0#
+0%
+#5
+1!
+#10
+0!
+#12
+1"
+#15
+1!
+#20
+0!
+#25
+1!
+1#
+#30
+0!
+#35
+1!
+1%
+#40
+0!
+#45
+1!
+#50
+0!
