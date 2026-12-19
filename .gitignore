@@ -18,3 +18,5 @@ reports/*.html
 
 # Keep the bundled VCD regression fixture
 !examples/full/activity.vcd
+!examples/v24/protocol_trace.vcd
+!examples/v27/reset_trace.vcd
