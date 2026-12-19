@@ -1,0 +1,46 @@
+$comment Synthetic example: Gray increments, acknowledged request, stable payload. $end
+$timescale 1ns $end
+$scope module top $end
+$var wire 2 ! gray [1:0] $end
+$var wire 1 " req $end
+$var wire 1 # ack $end
+$var wire 4 % data [3:0] $end
+$var wire 1 & valid $end
+$upscope $end
+$enddefinitions $end
+#0
+b00 !
+0"
+0#
+b0000 %
+0&
+#2
+b0101 %
+#4
+b01 !
+1"
+1&
+#7
+1#
+#8
+b11 !
+0"
+0&
+#9
+0#
+#11
+b1001 %
+#12
+b10 !
+#14
+1"
+1&
+#17
+1#
+#18
+b00 !
+0"
+0&
+#19
+0#
+#21
