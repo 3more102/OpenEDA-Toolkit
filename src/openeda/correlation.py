@@ -82,19 +82,17 @@ def correlate_timing(candidate: dict, reference: dict, *, slack_tolerance_ns: fl
 
     slack_errors = [abs(x["slack"]["delta"]) for x in matches if x.get("slack")]
     delay_errors = [abs(x["delay"]["delta"]) for x in matches if x.get("delay")]
-    top_metric_errors = [
-        abs(row["delta"]) for name, row in metrics.items()
-        if row is not None and "slack" in name
-    ]
+    top_metric_errors = [abs(row["delta"]) for row in metrics.values() if row is not None]
     errors = slack_errors + top_metric_errors
     max_error = max(errors, default=0.0)
     mae = sum(errors) / len(errors) if errors else None
     rms = math.sqrt(sum(x * x for x in errors) / len(errors)) if errors else None
 
-    comparable = any(row is not None for row in metrics.values()) or bool(matches)
+    # Matching endpoint identities (or collecting optional delay metadata)
+    # does not establish agreement without any measured slack values.
+    comparable = bool(errors)
     violations = []
-    for name in ("worst_setup_slack", "worst_hold_slack"):
-        row = metrics[name]
+    for name, row in metrics.items():
         if row and abs(row["delta"]) > slack_tolerance_ns:
             violations.append({"metric": name, "delta_ns": row["delta"], "tolerance_ns": slack_tolerance_ns})
     for match in matches:
