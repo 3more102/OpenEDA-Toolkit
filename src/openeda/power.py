@@ -174,6 +174,22 @@ def _timescale_seconds(token: str) -> float:
     raise ValueError(f"unsupported VCD timescale: {token}")
 
 
+def _vcd_binary_key(value: str) -> str:
+    """Canonicalize a binary VCD value without materializing its padded width."""
+    if not value or any(bit not in "01xXzZ" for bit in value):
+        return value
+    value = value.lower()
+    leading = value[0]
+    if leading in "xz":
+        return leading + value.lstrip(leading)
+    shortened = value.lstrip("0")
+    if not shortened:
+        return "0"
+    # Keep the distinction between 00x0 (zero-extended) and xxx0
+    # (unknown-extended). Known leading ones are already unambiguous.
+    return ("0" if shortened[0] in "xz" else "") + shortened
+
+
 def parse_vcd_activity(path: str | Path, *, clock_frequency_hz: float | None = None) -> VCDActivity:
     lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
     timescale = 1e-9
@@ -210,6 +226,8 @@ def parse_vcd_activity(path: str | Path, *, clock_frequency_hz: float | None = N
             parts = line.split()
             if len(parts) == 2: value, ident = parts[0][1:], parts[1]
         if ident and ident in ids:
+            if value is not None and line[0] in "01xXzZbB":
+                value = _vcd_binary_key(value)
             prev = last_values.get(ident)
             if prev is not None and prev != value: toggles += 1
             last_values[ident] = value or "x"
