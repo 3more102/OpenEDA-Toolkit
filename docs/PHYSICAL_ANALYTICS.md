@@ -20,3 +20,10 @@ openeda em-screen examples/v19/em.json --fail-on-violation
 ```
 
 These reports always carry `analysis_class=analytical_estimate` and `signoff=false`. PDNSim or foundry-qualified EM/IR analysis is still required for signoff claims.
+
+### PDNSim voltage report
+
+The `pnr-metrics` command reads the explicit `Voltage` (or `Voltage (V)`)
+column from `ir_drop.csv`. Instance identifiers and coordinates never count
+as voltage samples. A missing or ambiguous voltage header leaves IR drop
+unmeasured; finite 0 V measurements remain valid.
