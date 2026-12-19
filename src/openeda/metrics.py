@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import math
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -69,24 +70,29 @@ def parse_antenna_report(path: str | Path) -> dict:
 
 
 def parse_ir_drop_voltage_csv(path: str | Path, *, supply_voltage: float | None = None) -> dict:
-    """Extract minimum reported voltage and IR drop from an OpenROAD voltage CSV.
+    """Read non-negative finite samples from a uniquely labeled Voltage column.
 
-    Column names have changed over releases, so every numeric field after the first
-    textual/instance column is considered a voltage candidate. The minimum positive
-    finite value is used as the conservative worst node voltage.
+    PDNSim's per-instance report can include numeric instance names and X/Y
+    locations; those fields are never voltage measurements.
     """
-    p = Path(path)
     values: list[float] = []
-    with p.open(newline="", encoding="utf-8", errors="replace") as f:
+    with Path(path).open(newline="", encoding="utf-8-sig", errors="replace") as f:
         reader = csv.reader(f)
-        for row in reader:
-            for token in row:
-                token = token.strip()
+        header = next((row for row in reader if any(cell.strip() for cell in row)), [])
+        columns = [
+            i for i, label in enumerate(header)
+            if label.strip().casefold() in {"voltage", "voltage (v)"}
+        ]
+        if len(columns) == 1:
+            voltage_index = columns[0]
+            for row in reader:
+                if voltage_index >= len(row):
+                    continue
                 try:
-                    value = float(token)
+                    value = float(row[voltage_index])
                 except ValueError:
                     continue
-                if value >= 0:
+                if math.isfinite(value) and value >= 0:
                     values.append(value)
     minimum = min(values) if values else None
     maximum = max(values) if values else None
