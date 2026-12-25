@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, replace
 from pathlib import Path
 import json
 import shutil
+import tempfile
 
 from .tools import run_command
 
@@ -34,6 +35,24 @@ def run_streamout(cfg: StreamoutConfig, *, dry_run: bool = False) -> dict:
     exe = shutil.which("klayout")
     if not exe:
         result.update({"success":False,"skipped":True,"reason":"klayout executable not found"}); return result
-    cmd = run_command([exe, "-b", "-r", str(script)])
-    result["command"] = cmd; result["success"] = cmd["returncode"] == 0 and Path(cfg.output).exists()
+    # Stream into an isolated sibling directory (same filesystem and output
+    # extension). A failed or no-op backend must not damage a previous GDS or
+    # mistake it for a newly generated artifact. Keep the canonical script
+    # above for reproducibility, using a private script only for this run.
+    destination = Path(cfg.output).absolute()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".openeda-streamout-", dir=destination.parent) as staging:
+        staged_output = Path(staging) / destination.name
+        staged_script = Path(staging) / "def2gds.py"
+        staged_script.write_text(build_klayout_streamout_script(replace(cfg, output=str(staged_output))), encoding="utf-8")
+        cmd = run_command([exe, "-b", "-r", str(staged_script)])
+        result["command"] = cmd
+        result["success"] = False
+        if cmd["returncode"] != 0:
+            result["reason"] = "klayout streamout failed"
+        elif not staged_output.is_file() or staged_output.stat().st_size == 0:
+            result["reason"] = "klayout did not produce a nonempty new output"
+        else:
+            staged_output.replace(destination)
+            result["success"] = True
     return result
